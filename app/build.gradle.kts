@@ -72,6 +72,10 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all {
+        it.systemProperty(
+          "darkdesk.captureScreenshots",
+          System.getProperty("darkdesk.captureScreenshots") ?: "false"
+        )
         it.jvmArgs(
           "--add-opens=java.base/java.net=ALL-UNNAMED",
           "--add-opens=java.base/java.lang=ALL-UNNAMED",

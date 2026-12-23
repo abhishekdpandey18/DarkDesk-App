@@ -2,6 +2,21 @@
 
 All notable changes to **DarkDesk** (Android App) are documented in this file.
 
+### Versioning Convention
+- **Major prompt / feature milestones:** `v2.1` (`2.1.0`) -> `v2.2` (`2.2.0`) -> `v2.3` (`2.3.0`) (`versionCode = <major><minor>00`, e.g. `2200`, `2300`)
+- **Slight improvements, UI polish, docs & patches:** `v2.2.1` -> `v2.2.2` -> `v2.2.3` (`versionCode = <major><minor><patch>`, e.g. `2201`, `2202`, `2203`)
+
+## [2.2.1] - 2026-12-24
+### Added
+- Automated real-Compose UI screenshot generator (`ScreenshotGeneratorTest` + `scripts/update-screenshots.sh`) rendering live Samsung One UI 7 screenshots into `docs/screenshots/`.
+- Upgraded `README.md` with badges, 6-screen live UI gallery (`Connect Dark`, `Connect Light`, `Companion`, `Macros`, `Notification Shade Studio`, `Settings`), decoupled architecture diagram, and SemVer maintenance workflow.
+
+### Changed
+- Bumped Android release coordinates in `gradle/libs.versions.toml` and `AppVersion.kt` to `v2.2.1` (`versionCode = 2201`, `versionName = "2.2.1"`, APK archive `DarkDesk-App-v2.2.1`).
+
+### Fixed
+- Resolved a socket/coroutine disconnect deadlock in `DarkDeskClient` by closing active sockets (`unblockActiveSockets()`) prior to awaiting `cancelAndJoin()`.
+
 ## [2.2.0] - 2026-12-24
 ### Added
 - Centralized single-source-of-truth versioning in `AppVersion.kt` (`v2.2`, `Protocol v2.1`) synced with `gradle/libs.versions.toml` (`versionCode = 22`, `versionName = "2.2.0"`, archive `DarkDesk-App-v2.2`).

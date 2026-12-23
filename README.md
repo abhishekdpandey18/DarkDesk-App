@@ -1,68 +1,145 @@
-# DarkDesk v2.2
+<div align="center">
 
-Low-latency Android extended display, stylus tablet, decoupled companion remote, two-way Macro Studio, customizable Notification Shade Control Deck, and `.darkdesk` portable bundle manager built with **Kotlin**, **Jetpack Compose**, and **Material 3** (Samsung One UI 7 Dark & Light).
+# DarkDesk
 
-- **App Version:** `v2.2` (`versionCode 22`, `versionName 2.2.0`)
-- **Wire Protocol:** `Protocol v2.1` (`0x00`–`0x59`, backward compatible with v1.3–v2.0 hosts)
-- **Repository:** [abhishekdpandey18/DarkDesk](https://github.com/abhishekdpandey18/DarkDesk)
+**Low-latency Android extended display, stylus tablet, decoupled companion hub, two-way Macro Studio & Notification Shade Control Deck for Linux**
 
-## Decoupled Protocol v2.1 Architecture
+[![Version](https://img.shields.io/badge/Version-v2.2.1-00E5FF?style=for-the-badge&logo=android&logoColor=white)](CHANGELOG.md)
+[![Protocol](https://img.shields.io/badge/Protocol-v2.1-3E91FF?style=for-the-badge)](app/src/main/java/com/example/network/Protocol.kt)
+[![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-00E676?style=for-the-badge&logo=jetpackcompose&logoColor=white)](app/build.gradle.kts)
+[![License](https://img.shields.io/badge/License-MIT-9A9AA2?style=for-the-badge)](LICENSE)
 
-```mermaid
-flowchart LR
-    Phone["DarkDesk v2.2 (Android)"]
-    PC["DarkDesk Host v2.2 (Linux)"]
-    Phone -- "BLE / UDP 5904 Beacon + mDNS + USB ADB" --> PC
-    Phone <-- "Port 5901 · mTLS Control, Macros (0x50), Shade (0x55), SyncAck (0x59)" --> PC
-    PC == "Port 5900 · On-Demand H.265/H.264 NAL (0x57 START/STOP)" ==> Phone
-    PC -. "Port 5902 · Optional PCM 48kHz Audio" .-> Phone
-```
+*Built in Kotlin + Jetpack Compose with Samsung One UI 7 Dark & Light design tokens.*
+
+[Screenshots](#screenshots) • [Architecture](#architecture) • [Versioning](#versioning--screenshot-sync) • [Build & Test](#build--verify) • [Changelog](CHANGELOG.md)
+
+</div>
+
+---
 
 ## Highlights
 
-- **Hardened Framing Engine (`Protocol.kt`)**: Big-endian control framing (`[1-byte type][2-byte length][payload]`) and 4-byte length-prefixed video/audio framing capped at `16 MB`, `EOFException` mid-frame detection, code-point-safe UTF-8 truncation, `NaN`/`Infinity` float sanitization, and `SyncLoopGuard` + `0x59 SyncAck` echo suppression.
-- **Portable `.darkdesk` Bundles (`BundleManager.kt`)**: Exports & validates ZIP archives (`manifest.json` with SHA-256 checksums, secret-free `settings.json`, `macros.json`, `shade_deck.json`, and `scripts/*`) with Zip-Slip path checking and `0x58 ScriptBundlePush`.
-- **Hardware Display & Audio**: `MediaCodecList` hardware low-latency negotiation with H.265 -> H.264 fallback and PCM 48 kHz playback (`AudioTrack`).
-- **One UI 7 Companion & Shade**: Custom Notification Panel Deck (`RemoteViews`), Quick Settings tiles (`DarkDeskQsTiles`), mutual-TLS `AndroidKeyStore` identity with 6-digit SHA-256 verification, and 1-tap Self-Test diagnostics.
+- **Hardened Protocol v2.1 Wire Engine (`0x00`–`0x59`)** — Big-endian `[1-byte type][2-byte length][payload]` control framing and 4-byte `16 MB` bounded media framing, `EOFException` mid-frame detection, code-point-safe UTF-8 truncation, `NaN`/`Infinity` coordinate sanitization, and `0x59 SyncAck` + monotonic `updated_at_ms` echo suppression.
+- **Portable `.darkdesk` Bundles (`BundleManager`)** — Export and restore ZIP configuration bundles (`manifest.json` with SHA-256 verification, sanitized `settings.json`, `macros.json`, `shade_deck.json`, and `scripts/*`) with Zip-Slip path guards and `0x58 ScriptBundlePush`.
+- **Hardware-Accelerated Extended Display (`Port 5900`)** — Dynamic `MediaCodecList` low-latency negotiation with automatic H.265 (HEVC) → H.264 (AVC) fallback and live telemetry.
+- **Low-Latency Audio & Mutual-TLS (`5901` / `5902`)** — PCM 48 kHz `AudioTrack` output (`AudioFocus`), `AndroidKeyStore` EC P-256 pairing with 6-digit SHA-256 verification, and `WIFI_MODE_FULL_LOW_LATENCY` lock (`SessionTransportGuard`).
+- **One UI 7 Companion, Macros & Shade Studio** — 1:1 live Notification Panel Control Deck (`RemoteViews` + lock-screen privacy guard), Quick Settings tiles, live Host telemetry, DevOps/PTY sheets, and encrypted vault.
 
-## Ports
+---
 
-| Port | Channel |
-| --- | --- |
-| `5900` | On-Demand H.265 / H.264 Video Stream (`0x57`) |
-| `5901` | Control, Companion, Macros & Shade Sync (`0x00`–`0x59`) |
-| `5902` | Low-Latency PCM Audio |
-| `5903` | Webcam Feed |
-| `5904` | UDP Proximity Beacon & SAF File Bridge |
-| `5905` | Host Web Panel (`http://127.0.0.1:5905`) |
+## Screenshots
 
-## Build & Verify (v2.2.0)
+*Rendered directly from live Jetpack Compose views (`DarkDesk v2.2.1`) via `ScreenshotGeneratorTest`.*
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/01-connect-dark.png" width="230" alt="Connect Dark Mode" />
+      <br /><sub><b>Connect (AMOLED Dark)</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/02-connect-light.png" width="230" alt="Connect Light Mode" />
+      <br /><sub><b>Connect (One UI 7 Light)</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/03-companion-dark.png" width="230" alt="Companion Dashboard" />
+      <br /><sub><b>Companion Hub</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/04-macros-dark.png" width="230" alt="Macro Studio" />
+      <br /><sub><b>Macro Studio</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/05-shade-studio-dark.png" width="230" alt="Notification Shade Control Deck Studio" />
+      <br /><sub><b>Notification Shade Studio</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/06-settings-dark.png" width="230" alt="Display & Audio Settings" />
+      <br /><sub><b>Display & Audio Settings</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Phone["DarkDesk v2.2.1 (Android App)"]
+    PC["DarkDesk Host (Linux)"]
+
+    Phone -- "USB ADB / mDNS (_darkdesk._tcp.) / QR + mTLS Pin" --> PC
+    Phone <-- "Port 5901 · Control, Telemetry, Macros (0x50), Shade (0x55), SyncAck (0x59)" --> PC
+    PC == "Port 5900 · H.265 / H.264 NAL Stream (0x57 Control)" ==> Phone
+    PC -. "Port 5902 · PCM 48 kHz Audio Stream" .-> Phone
+```
+
+### Channel Map
+
+| Port | Channel | Wire Framing |
+| --- | --- | --- |
+| `5900` | Video Display (`H.265` / `H.264`) | `[4-byte length][NAL payload]` (16 MB max) |
+| `5901` | Control, Companion, Macros & Shade (`0x00`–`0x59`) | `[1-byte type][2-byte length][payload]` |
+| `5902` | Low-Latency PCM Audio | `[4-byte length][PCM frame]` |
+| `5903` | Webcam Feed | Aux media channel |
+| `5904` | UDP Presence Beacon & SAF File Bridge | Discovery / SAF bridge |
+| `5905` | Host Web Panel | `http://127.0.0.1:5905` |
+
+---
+
+## Versioning & Screenshot Sync
+
+DarkDesk follows strict semantic release tracks across `gradle/libs.versions.toml`, `AppVersion.kt`, `README.md`, `CHANGELOG.md`, and `docs/screenshots/`:
+
+| Change Type | Version Progression | `versionCode` Scheme | Example |
+| --- | --- | --- | --- |
+| **Major Prompt / Feature Update** | `v2.1` → `v2.2` → `v2.3` | `<major><minor>00` | `2.2.0`, `2.3.0` |
+| **Slight Improvement / Polish / Patch** | `v2.2.1` → `v2.2.2` → `v2.2.3` | `<major><minor><patch>` | `2.2.1` (`2201`), `2.2.2` (`2202`) |
+
+### Refresh Screenshots After Any UI / Version Change
 
 ```bash
-# Run full JVM & Robolectric test suites
+./scripts/update-screenshots.sh
+```
+
+This runs `ScreenshotGeneratorTest` using Robolectric Native Skia rendering and overwrites `docs/screenshots/01-*.png`..`06-*.png` directly from the current Compose UI and `AppVersion`.
+
+---
+
+## Build & Verify
+
+```bash
+# Run all 15 unit test suites (JVM + Robolectric UI/service verification)
 ./gradlew :app:testDebugUnitTest --stacktrace
 
-# Run Android Lint checks
-./gradlew :app:lintDebug
-
-# Build versioned Debug APK (app/build/outputs/apk/debug/DarkDesk-App-v2.2-debug.apk)
+# Build versioned Debug APK (app/build/outputs/apk/debug/DarkDesk-App-v2.2.1-debug.apk)
 ./gradlew :app:assembleDebug
+
+# Optional wired USB tunnel for lowest latency
+adb reverse tcp:5900 tcp:5900 && adb reverse tcp:5901 tcp:5901 && adb reverse tcp:5902 tcp:5902
 ```
 
 ### Release Signing Environment Variables
 
-Release builds read upload signing credentials from environment variables (never committed):
+Release builds read upload keystore credentials strictly from environment variables (never committed):
 
 - `KEYSTORE_PATH` — path to your `.jks` upload keystore
 - `STORE_PASSWORD` — keystore password
 - `KEY_PASSWORD` — key alias password (`upload`)
 
+---
+
 ## Troubleshooting
 
-- **Conscrypt `InaccessibleObjectException` on JDK 17–25 tests**: Configured automatically via `--add-opens` in `app/build.gradle.kts` (`testOptions.unitTests.all`).
-- **QR Scan hangs when local port 5900 is open**: Fixed in `DarkDeskViewModel` via `didAutoUsbConnect` race guard so launch USB probing never overrides manual/QR sessions.
-- **No video frames on connect**: Ensure host uses Protocol v2.1 `0x57` (`DisplaySessionControl`) or v1.x/v2.0 compatibility mode and check ADB reverse (`adb reverse tcp:5900 tcp:5900 && adb reverse tcp:5901 tcp:5901`).
+- **Conscrypt `InaccessibleObjectException` on JDK 17–25 tests:** Handled automatically via `--add-opens` in [`app/build.gradle.kts`](app/build.gradle.kts#L70-L84).
+- **QR connection interrupted when local port `5900` is listening:** Guarded in [`DarkDeskViewModel.kt`](app/src/main/java/com/example/DarkDeskViewModel.kt) via `@Volatile didAutoUsbConnect` checks before and after USB probing.
+- **No video frames on connect:** Verify `adb reverse` port forwards or LAN mDNS firewall rules for ports `5900–5902`.
+
+---
 
 ## License
 
-MIT © 2026 Abhishek Pandey ([LICENSE](LICENSE))
+MIT © 2026 Abhishek Pandey — see [LICENSE](LICENSE).

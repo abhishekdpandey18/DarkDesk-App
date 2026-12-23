@@ -189,6 +189,8 @@ class DarkDeskClient(
 
         activeSessionJob = scope.launch(ioDispatcher) {
             previousCleanup?.join()
+            previousJob?.cancel()
+            unblockActiveSockets()
             previousJob?.cancelAndJoin()
             closeSockets()
             videoRingBuffer.clear()
@@ -264,6 +266,8 @@ class DarkDeskClient(
         videoRingBuffer.clear()
         cleanupJob = scope.launch(ioDispatcher) {
             previousCleanup?.join()
+            previousJob?.cancel()
+            unblockActiveSockets()
             previousJob?.cancelAndJoin()
             closeSockets()
         }
@@ -282,6 +286,8 @@ class DarkDeskClient(
         videoRingBuffer.clear()
         cleanupJob = scope.launch(ioDispatcher) {
             previousCleanup?.join()
+            previousJob?.cancel()
+            unblockActiveSockets()
             previousJob?.cancelAndJoin()
             closeSockets()
         }
@@ -735,6 +741,12 @@ class DarkDeskClient(
             }
             true
         }.getOrDefault(false)
+    }
+
+    private fun unblockActiveSockets() {
+        runCatching { audioSocket?.close() }
+        runCatching { controlSocket?.close() }
+        runCatching { videoSocket?.close() }
     }
 
     private suspend fun closeSockets() = withContext(ioDispatcher) {
