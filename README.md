@@ -4,7 +4,7 @@
 
 **Low-latency Android extended display, stylus tablet, decoupled companion hub, two-way Macro Studio & Notification Shade Control Deck for Linux**
 
-[![Version](https://img.shields.io/badge/Version-v2.2.2-00E5FF?style=for-the-badge&logo=android&logoColor=white)](CHANGELOG.md)
+[![Download APK](https://img.shields.io/badge/Download_APK-v2.2.3-00E5FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest)
 [![Protocol](https://img.shields.io/badge/Protocol-v2.1-3E91FF?style=for-the-badge)](app/src/main/java/com/example/network/Protocol.kt)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-00E676?style=for-the-badge&logo=jetpackcompose&logoColor=white)](app/build.gradle.kts)
 [![Vibecoded](https://img.shields.io/badge/Built-Vibecoded_with_AI-FF9800?style=for-the-badge)](#about--origin)
@@ -12,9 +12,25 @@
 
 *Built in Kotlin + Jetpack Compose with Samsung One UI 7 Dark & Light design tokens.*
 
-[About & Origin](#about--origin) • [Screenshots](#screenshots) • [Architecture](#architecture) • [Versioning](#versioning--screenshot-sync) • [Build & Test](#build--verify) • [Changelog](CHANGELOG.md)
+[Download APK](#download-apk) • [About & Origin](#about--origin) • [Screenshots](#screenshots) • [Architecture](#architecture) • [Build & Test](#build--verify) • [Changelog](CHANGELOG.md)
 
 </div>
+
+---
+
+## Download APK
+
+Anyone can download, install, and modify the ready-to-use APK directly from **GitHub Releases**:
+
+- **Latest Release Page:** [GitHub Releases (`v2.2.3`)](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest)
+- **Direct APK Download:** [`DarkDesk-App-v2.2.3-debug.apk`](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest/download/DarkDesk-App-v2.2.3-debug.apk) (`SHA256SUMS.txt` included on the release page)
+
+```bash
+# Optional install over USB/ADB
+adb install -r DarkDesk-App-v2.2.3-debug.apk
+```
+
+*Requires Android 7.0+ (API 24+). Allow installation from unknown sources on your phone to sideload.*
 
 ---
 
@@ -36,7 +52,7 @@
 
 ## Screenshots
 
-*Rendered directly from live Jetpack Compose views (`DarkDesk v2.2.2`) via `ScreenshotGeneratorTest`.*
+*Rendered directly from live Jetpack Compose views (`DarkDesk v2.2.3`) via `ScreenshotGeneratorTest`.*
 
 <table>
   <tr>
@@ -75,7 +91,7 @@
 
 ```mermaid
 flowchart LR
-    Phone["DarkDesk v2.2.2 (Android App)"]
+    Phone["DarkDesk v2.2.3 (Android App)"]
     PC["DarkDesk Host (Linux)"]
 
     Phone -- "USB ADB / mDNS (_darkdesk._tcp.) / QR + mTLS Pin" --> PC
@@ -122,7 +138,7 @@ This runs `ScreenshotGeneratorTest` using Robolectric Native Skia rendering and 
 # Run all 15 unit test suites (JVM + Robolectric UI/service verification)
 ./gradlew :app:testDebugUnitTest --stacktrace
 
-# Build versioned Debug APK (app/build/outputs/apk/debug/DarkDesk-App-v2.2.2-debug.apk)
+# Build versioned Debug APK (app/build/outputs/apk/debug/DarkDesk-App-v2.2.3-debug.apk)
 ./gradlew :app:assembleDebug
 
 # Optional wired USB tunnel for lowest latency
