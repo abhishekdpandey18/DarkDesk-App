@@ -1,0 +1,6 @@
+{
+  "name": "DarkDesk",
+  "description": "Low-latency Linux-to-Android wireless and USB extended display with Samsung One UI 7 Dark styling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

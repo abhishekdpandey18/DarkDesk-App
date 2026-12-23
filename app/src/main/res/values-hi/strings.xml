@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">DarkDesk</string>
+    <string name="tab_connect">कनेक्ट</string>
+    <string name="tab_companion">कंपैनियन</string>
+    <string name="tab_macros">मैक्रो</string>
+    <string name="tab_files">फ़ाइलें</string>
+    <string name="tab_settings">सेटिंग्स</string>
+    <string name="action_scan_qr">QR स्कैन</string>
+    <string name="action_connect">कनेक्ट</string>
+    <string name="action_disconnect">डिस्कनेक्ट</string>
+    <string name="action_panic_lock">पैनिक लॉक</string>
+    <string name="widget_label_large">DarkDesk 4×2</string>
+    <string name="widget_label_compact">DarkDesk 2×1</string>
+    <string name="widget_offline">ऑफ़लाइन</string>
+</resources>

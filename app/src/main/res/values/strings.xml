@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">DarkDesk</string>
+    <string name="tab_connect">Connect</string>
+    <string name="tab_companion">Companion</string>
+    <string name="tab_macros">Macros</string>
+    <string name="tab_files">Files</string>
+    <string name="tab_settings">Settings</string>
+    <string name="action_scan_qr">Scan QR</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_panic_lock">Panic Lock</string>
+    <string name="widget_label_large">DarkDesk 4×2</string>
+    <string name="widget_label_compact">DarkDesk 2×1</string>
+    <string name="widget_action_lock">Lock</string>
+    <string name="widget_action_mute">Mute</string>
+    <string name="widget_action_focus">Focus</string>
+    <string name="widget_action_panic">Panic</string>
+    <string name="widget_offline">Offline</string>
+    <string name="onboarding_welcome">Welcome</string>
+    <string name="onboarding_theme">Theme</string>
+    <string name="onboarding_permissions">Permissions</string>
+    <string name="onboarding_pair">Pair Host</string>
+    <string name="cd_refresh_scan">Refresh network scan</string>
+    <string name="cd_usb_probe">Check USB tunnel status</string>
+    <string name="cd_protocol_verify">Run binary protocol verification</string>
+    <string name="cd_accent_option">Select %1$s accent color</string>
+    <string name="cd_panic_lock">Trigger panic lock on laptop</string>
+</resources>
