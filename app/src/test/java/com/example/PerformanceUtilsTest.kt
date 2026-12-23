@@ -20,9 +20,9 @@ class PerformanceUtilsTest {
 
     @Test
     fun appVersion_isV22WithProtocolV21() {
-        assertEquals("v2.2.1", AppVersion.APP_VERSION)
-        assertEquals("DarkDesk v2.2.1", AppVersion.APP_FULL_TITLE)
-        assertEquals("2.2.1", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("v2.2.2", AppVersion.APP_VERSION)
+        assertEquals("DarkDesk v2.2.2", AppVersion.APP_FULL_TITLE)
+        assertEquals("2.2.2", AppVersion.CLIENT_VERSION_NUMBER)
         assertEquals("2.1", AppVersion.PROTOCOL_VERSION)
     }
 

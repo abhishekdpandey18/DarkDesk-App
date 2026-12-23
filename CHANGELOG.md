@@ -6,6 +6,11 @@ All notable changes to **DarkDesk** (Android App) are documented in this file.
 - **Major prompt / feature milestones:** `v2.1` (`2.1.0`) -> `v2.2` (`2.2.0`) -> `v2.3` (`2.3.0`) (`versionCode = <major><minor>00`, e.g. `2200`, `2300`)
 - **Slight improvements, UI polish, docs & patches:** `v2.2.1` -> `v2.2.2` -> `v2.2.3` (`versionCode = <major><minor><patch>`, e.g. `2201`, `2202`, `2203`)
 
+## [2.2.2] - 2026-12-24
+### Changed
+- Added explicit **About & Origin** transparency note & badge in `README.md` crediting AI-assisted vibecoding while highlighting feature ideation and curation by `@abhishekdpandey18`.
+- Bumped Android version to `v2.2.2` (`versionCode = 2202`, `versionName = "2.2.2"`, archive `DarkDesk-App-v2.2.2`) and refreshed live UI screenshots.
+
 ## [2.2.1] - 2026-12-24
 ### Added
 - Automated real-Compose UI screenshot generator (`ScreenshotGeneratorTest` + `scripts/update-screenshots.sh`) rendering live Samsung One UI 7 screenshots into `docs/screenshots/`.

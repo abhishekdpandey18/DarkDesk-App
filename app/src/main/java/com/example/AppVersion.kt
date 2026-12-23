@@ -11,11 +11,11 @@ package com.example
 object AppVersion {
     const val APP_NAME = "DarkDesk"
     const val APP_SERIES_VERSION = "v2.2"
-    const val APP_VERSION = "v2.2.1"
+    const val APP_VERSION = "v2.2.2"
     const val APP_PLATFORM = "Android App"
     const val APP_FULL_TITLE = "$APP_NAME $APP_VERSION"
     const val APP_ABOUT_TITLE = "$APP_FULL_TITLE ($APP_PLATFORM)"
-    const val CLIENT_VERSION_NUMBER = "2.2.1"
+    const val CLIENT_VERSION_NUMBER = "2.2.2"
     const val PROTOCOL_VERSION = "2.1"
     const val PROTOCOL_LABEL = "Protocol v$PROTOCOL_VERSION"
 
