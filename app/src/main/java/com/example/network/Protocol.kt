@@ -8,19 +8,21 @@ import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 /**
- * Shared DarkDesk Protocol v1.6 specification (backward compatible with v1.3–v1.5).
+ * Shared DarkDesk Protocol v2.1 specification (backward compatible with v1.3–v2.0).
  *
- * - Video Channel (TCP/TLS 5900): `[4-byte big-endian length][raw H.264/H.265 NAL unit]`
+ * - Video Channel (TCP/TLS 5900): `[4-byte big-endian length][raw H.264/H.265 NAL unit]` (on-demand via `0x57`)
  * - Control Channel (TCP/TLS 5901): `[1-byte type][2-byte big-endian length][payload]`
  * - Audio Channel (TCP 5902, optional): `[4-byte big-endian length][PCM/Opus audio frame]`
- * - SAF File Bridge (TLS 5904, optional): token-authenticated phone folder access (`0x18`).
+ * - SAF File Bridge / Presence Beacon (5904, optional): token-authenticated phone folder access & UDP burst.
  *
- * Packet map: `0x01`–`0x0F` match v1.5 byte-for-byte; `0x10`–`0x1D` deliver TLS pairing,
- * bidirectional notifications, URL/text share, presenter mode, find-phone/ping,
- * SFTP/remote FS, SMS, call alerts, and biometric desktop lock/unlock.
+ * Packet map: `0x00` canonical v2.1 handshake (`CONTROL_ONLY`/`DISPLAY_ACTIVE`), `0x01`–`0x0F` telemetry/input,
+ * `0x10`–`0x1D` legacy TLS pairing & ecosystem suite, `0x20`–`0x4C` v1.7 domains, `0x50`–`0x56` macro/shade sync,
+ * and `0x57`–`0x59` v2.1 decoupled display control, script bundle push, and deterministic SyncAck.
  */
 object DarkDeskProtocol {
     const val PROTOCOL_VERSION: String = AppVersion.PROTOCOL_VERSION
@@ -30,8 +32,14 @@ object DarkDeskProtocol {
     const val DEFAULT_AUDIO_PORT: Int = 5902
     const val DEFAULT_WEB_PANEL_PORT: Int = 5903
     const val DEFAULT_SFTP_PORT: Int = 5904
+    const val BEACON_UDP_PORT: Int = 5904
     const val USB_LOOPBACK_HOST: String = "127.0.0.1"
     const val MDNS_SERVICE_TYPE: String = "_darkdesk._tcp."
+
+    // Canonical v2.1 Handshake (0x00)
+    const val TYPE_CANONICAL_HANDSHAKE: Byte = 0x00
+    const val SESSION_MODE_CONTROL_ONLY: String = "CONTROL_ONLY"
+    const val SESSION_MODE_DISPLAY_ACTIVE: String = "DISPLAY_ACTIVE"
 
     // Control packet types (v1.0–v1.3)
     const val TYPE_POINTER: Byte = 0x01
@@ -122,6 +130,26 @@ object DarkDeskProtocol {
     const val TYPE_MACRO_COMMAND_EXECUTE: Byte = 0x53
     const val TYPE_MACRO_COMMAND_OUTPUT: Byte = 0x54
 
+    // v2.0 Notification Shade Studio & Telemetry Burst (0x55–0x56)
+    const val TYPE_NOTIFICATION_DECK_CONFIG_SYNC: Byte = 0x55
+    const val TYPE_TELEMETRY_SNAPSHOT_REQUEST: Byte = 0x56
+
+    // v2.1 Decoupled On-Demand Display, Bundle Transfer & Deterministic SyncAck (0x57–0x59)
+    const val TYPE_DISPLAY_SESSION_CONTROL: Byte = 0x57
+    const val TYPE_SCRIPT_BUNDLE_PUSH: Byte = 0x58
+    const val TYPE_SYNC_ACK: Byte = 0x59
+
+    const val DISPLAY_ACTION_START_EXTEND = "START_EXTEND"
+    const val DISPLAY_ACTION_START_MIRROR = "START_MIRROR"
+    const val DISPLAY_ACTION_START_WINDOW = "START_WINDOW"
+    const val DISPLAY_ACTION_STOP = "STOP_DISPLAY"
+    val VALID_DISPLAY_ACTIONS: Set<String> = setOf(
+        DISPLAY_ACTION_START_EXTEND,
+        DISPLAY_ACTION_START_MIRROR,
+        DISPLAY_ACTION_START_WINDOW,
+        DISPLAY_ACTION_STOP
+    )
+
     const val POINTER_PAYLOAD_SIZE: Int = 10
     const val STYLUS_PAYLOAD_SIZE: Int = 17
     const val KEY_PAYLOAD_SIZE: Int = 6
@@ -129,8 +157,10 @@ object DarkDeskProtocol {
     const val HEARTBEAT_PAYLOAD_SIZE: Int = 8
 
     const val MAX_CONTROL_PAYLOAD_BYTES: Int = 65_535
-    const val MAX_VIDEO_FRAME_BYTES: Int = 8 * 1024 * 1024
+    const val MAX_FRAME_CAP_BYTES: Int = 16 * 1024 * 1024
+    const val MAX_VIDEO_FRAME_BYTES: Int = MAX_FRAME_CAP_BYTES
     const val MAX_AUDIO_FRAME_BYTES: Int = 256 * 1024
+    const val MAX_STREAM_DECODER_BUFFER_BYTES: Int = 2 * 1024 * 1024
 
     // Pointer / Stylus action codes
     const val ACTION_DOWN: Byte = 0x00
@@ -197,6 +227,52 @@ object DarkDeskProtocol {
             }
         }
         return if (out.isEmpty()) "/" else "/" + out.joinToString("/")
+    }
+
+    /**
+     * Clamps finite values to `[min, max]` and replaces `NaN` / `±Infinity` with [fallback].
+     */
+    fun sanitizeFloat(value: Float, min: Float, max: Float, fallback: Float = 0f): Float =
+        if (!value.isFinite()) fallback else value.coerceIn(min, max)
+
+    fun sanitizeUnitFloat(value: Float, fallback: Float = 0f): Float =
+        sanitizeFloat(value, 0f, 1f, fallback)
+
+    /**
+     * Truncates [raw] so its UTF-8 encoding never exceeds [maxBytes] and never splits a code point
+     * or UTF-16 surrogate pair across multi-byte boundaries.
+     */
+    fun truncateUtf8Bytes(raw: String, maxBytes: Int): String {
+        if (maxBytes <= 0 || raw.isEmpty()) return ""
+        val out = StringBuilder(raw.length)
+        var usedBytes = 0
+        var i = 0
+        while (i < raw.length) {
+            val cp = raw.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val utf8Len = when {
+                cp <= 0x7F -> 1
+                cp <= 0x7FF -> 2
+                cp <= 0xFFFF -> 3
+                else -> 4
+            }
+            if (usedBytes + utf8Len > maxBytes) break
+            out.appendCodePoint(cp)
+            usedBytes += utf8Len
+            i += charCount
+        }
+        return out.toString()
+    }
+
+    /**
+     * Decodes wire UTF-8 bytes cleanly using explicit replacement on malformed byte sequences.
+     */
+    fun decodeUtf8Safe(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        val decoder = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+        return decoder.decode(ByteBuffer.wrap(bytes)).toString()
     }
 
     fun isVersionAtLeast(version: String?, minMajor: Int = 1, minMinor: Int = 4): Boolean {
@@ -266,12 +342,90 @@ object DarkDeskProtocol {
             hostVersion = hostVersion,
             protocolVersion = protoVersion,
             capabilities = caps,
-            sha256Pin = fields["sha256_pin"]?.toString()?.trim().orEmpty(),
+            sha256Pin = fields["sha256_pin"]?.toString()?.trim()
+                ?: fields["tls_sha256"]?.toString()?.trim().orEmpty(),
             deviceId = fields["device_id"]?.toString()?.trim().orEmpty(),
             deviceName = fields["device_name"]?.toString()?.trim().orEmpty(),
             enabledPlugins = plugins,
-            tlsEnabled = fields["tls_enabled"] as? Boolean ?: false
+            tlsEnabled = fields["tls_enabled"] as? Boolean ?: false,
+            platform = fields["platform"]?.toString()?.trim().orEmpty(),
+            sessionMode = fields["session_mode"]?.toString()?.trim().takeUnless { it.isNullOrBlank() }
+                ?: SESSION_MODE_CONTROL_ONLY
         )
+    }
+
+    fun buildV21Handshake(
+        platform: String = "android",
+        sessionMode: String = SESSION_MODE_CONTROL_ONLY,
+        capabilities: List<String> = AppVersion.V21_CANONICAL_CAPABILITIES,
+        deviceId: String = "",
+        deviceName: String = "",
+        pin: String = ""
+    ): ControlPacket.CanonicalHandshake {
+        val safeMode = if (sessionMode == SESSION_MODE_DISPLAY_ACTIVE) {
+            SESSION_MODE_DISPLAY_ACTIVE
+        } else {
+            SESSION_MODE_CONTROL_ONLY
+        }
+        return ControlPacket.CanonicalHandshake(
+            version = PROTOCOL_VERSION,
+            protocolVersion = PROTOCOL_VERSION,
+            platform = platform,
+            sessionMode = safeMode,
+            capabilities = capabilities,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            pin = pin
+        )
+    }
+
+    fun encodeCanonicalHandshakeJson(h: ControlPacket.CanonicalHandshake): String {
+        val capsJson = h.capabilities.joinToString(",") { "\"${escapeJson(it)}\"" }
+        return buildString {
+            append("""{"version":"${escapeJson(h.version)}"""")
+            append(""","protocol_version":"${escapeJson(h.protocolVersion)}"""")
+            append(""","platform":"${escapeJson(h.platform)}"""")
+            append(""","session_mode":"${escapeJson(h.sessionMode)}"""")
+            append(""","capabilities":[$capsJson]""")
+            if (h.deviceId.isNotBlank()) append(""","device_id":"${escapeJson(h.deviceId)}"""")
+            if (h.deviceName.isNotBlank()) append(""","device_name":"${escapeJson(h.deviceName)}"""")
+            if (h.pin.isNotBlank()) append(""","pin":"${escapeJson(h.pin)}"""")
+            append('}')
+        }
+    }
+
+    fun decodeCanonicalHandshakeJson(rawJson: String): ControlPacket.CanonicalHandshake {
+        val map = parseJsonObject(rawJson.trim())
+            ?: throw IllegalArgumentException("Invalid CanonicalHandshake JSON")
+        @Suppress("UNCHECKED_CAST")
+        val caps = (map["capabilities"] as? List<Any?>)
+            ?.mapNotNull { it?.toString()?.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: AppVersion.V21_CANONICAL_CAPABILITIES
+        val version = map["version"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: PROTOCOL_VERSION
+        val protoVersion = map["protocol_version"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: version
+        return ControlPacket.CanonicalHandshake(
+            version = version,
+            protocolVersion = protoVersion,
+            platform = map["platform"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "android",
+            sessionMode = map["session_mode"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: SESSION_MODE_CONTROL_ONLY,
+            capabilities = caps,
+            deviceId = map["device_id"]?.toString().orEmpty(),
+            deviceName = map["device_name"]?.toString().orEmpty(),
+            pin = map["pin"]?.toString().orEmpty()
+        )
+    }
+
+    fun sanitizeBundleScriptName(raw: String): String {
+        val trimmed = raw.trim()
+        require(!trimmed.contains("..") && !trimmed.contains("/") && !trimmed.contains("\\")) {
+            "Unsafe script filename: $raw"
+        }
+        val cleaned = trimmed.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.')
+        require(cleaned.isNotEmpty() && (cleaned.endsWith(".sh") || cleaned.endsWith(".py"))) {
+            "Invalid script filename (expected .sh or .py): $raw"
+        }
+        return cleaned
     }
 
     fun encodeControlPacket(packet: ControlPacket): ByteArray {
@@ -279,8 +433,8 @@ object DarkDeskProtocol {
             is ControlPacket.Pointer -> {
                 ByteBuffer.allocate(POINTER_PAYLOAD_SIZE)
                     .order(ByteOrder.BIG_ENDIAN)
-                    .putFloat(packet.xNorm.coerceIn(-1f, 1f))
-                    .putFloat(packet.yNorm.coerceIn(-1f, 1f))
+                    .putFloat(sanitizeFloat(packet.xNorm, -1f, 1f))
+                    .putFloat(sanitizeFloat(packet.yNorm, -1f, 1f))
                     .put(packet.action)
                     .put(packet.pointerId)
                     .array()
@@ -289,10 +443,10 @@ object DarkDeskProtocol {
             is ControlPacket.Stylus -> {
                 ByteBuffer.allocate(STYLUS_PAYLOAD_SIZE)
                     .order(ByteOrder.BIG_ENDIAN)
-                    .putFloat(packet.xNorm.coerceIn(0f, 1f))
-                    .putFloat(packet.yNorm.coerceIn(0f, 1f))
-                    .putFloat(packet.pressure.coerceIn(0f, 1f))
-                    .putFloat(packet.tilt.coerceIn(-1.5708f, 1.5708f))
+                    .putFloat(sanitizeUnitFloat(packet.xNorm))
+                    .putFloat(sanitizeUnitFloat(packet.yNorm))
+                    .putFloat(sanitizeUnitFloat(packet.pressure))
+                    .putFloat(sanitizeFloat(packet.tilt, -1.5708f, 1.5708f))
                     .put(packet.action)
                     .array()
             }
@@ -347,8 +501,8 @@ object DarkDeskProtocol {
                         .array()
                 }
                 packet.cmdId == MEDIA_CMD_SELECT_PLAYER -> {
-                    val nameBytes = packet.playerName.orEmpty().trim().toByteArray(StandardCharsets.UTF_8)
-                    require(nameBytes.size <= 256) { "Player name too long" }
+                    val safeName = truncateUtf8Bytes(packet.playerName.orEmpty().trim(), 256)
+                    val nameBytes = safeName.toByteArray(StandardCharsets.UTF_8)
                     ByteBuffer.allocate(1 + nameBytes.size)
                         .order(ByteOrder.BIG_ENDIAN)
                         .put(packet.cmdId)
@@ -359,7 +513,7 @@ object DarkDeskProtocol {
                     ByteBuffer.allocate(5)
                         .order(ByteOrder.BIG_ENDIAN)
                         .put(packet.cmdId)
-                        .putFloat(packet.volume.coerceIn(0f, 1f))
+                        .putFloat(sanitizeUnitFloat(packet.volume))
                         .array()
                 }
                 else -> byteArrayOf(packet.cmdId)
@@ -431,7 +585,7 @@ object DarkDeskProtocol {
                 )
             }
             is ControlPacket.PresenterEvent -> encodeUtf8Bounded(
-                """{"cmd":"${escapeJson(packet.cmd)}","x_norm":${formatNum(packet.xNorm.coerceIn(0f, 1f))},"y_norm":${formatNum(packet.yNorm.coerceIn(0f, 1f))}}""",
+                """{"cmd":"${escapeJson(packet.cmd)}","x_norm":${formatNum(sanitizeUnitFloat(packet.xNorm, 0.5f))},"y_norm":${formatNum(sanitizeUnitFloat(packet.yNorm, 0.5f))}}""",
                 "PresenterEvent"
             )
             is ControlPacket.FindPhone -> encodeUtf8Bounded(
@@ -474,6 +628,34 @@ object DarkDeskProtocol {
                     """{"action":"${escapeJson(packet.action)}","biometric_verified":${packet.biometricVerified}}""",
                     "DesktopLock"
                 )
+            }
+            is ControlPacket.CanonicalHandshake -> encodeUtf8Bounded(
+                encodeCanonicalHandshakeJson(packet),
+                "CanonicalHandshake"
+            )
+            is ControlPacket.NotificationDeckConfigSync -> {
+                require(parseJsonObject(packet.payloadJson) != null) { "Invalid NotificationDeckConfigSync JSON" }
+                encodeUtf8Bounded(packet.payloadJson.trim(), "NotificationDeckConfigSync")
+            }
+            is ControlPacket.TelemetrySnapshotRequest -> ByteArray(0)
+            is ControlPacket.DisplaySessionControl -> {
+                val normAction = packet.action.trim().uppercase()
+                require(normAction in VALID_DISPLAY_ACTIONS) { "Invalid DisplaySessionControl action: ${packet.action}" }
+                val json = """{"action":"$normAction","width":${packet.width.coerceIn(320, 7680)},"height":${packet.height.coerceIn(240, 4320)},"fps":${packet.fps.coerceIn(15, 240)},"window_id":"${escapeJson(packet.windowId)}"}"""
+                encodeUtf8Bounded(json, "DisplaySessionControl")
+            }
+            is ControlPacket.ScriptBundlePush -> {
+                val scriptsArr = packet.scripts.joinToString(",") { item ->
+                    val safeName = sanitizeBundleScriptName(item.filename)
+                    """{"filename":"${escapeJson(safeName)}","content_utf8":"${escapeJson(item.contentUtf8)}","sha256":"${escapeJson(item.sha256.trim().lowercase())}"}"""
+                }
+                val json = """{"scripts":[$scriptsArr],"auto_approve_trusted":${packet.autoApproveTrusted}}"""
+                encodeUtf8Bounded(json, "ScriptBundlePush")
+            }
+            is ControlPacket.SyncAck -> {
+                val safeStatus = if (packet.status.equals("error", ignoreCase = true)) "error" else "ok"
+                val json = """{"packet_type":${packet.packetType},"revision_hash":"${escapeJson(packet.revisionHash)}","status":"$safeStatus","message":"${escapeJson(packet.message)}"}"""
+                encodeUtf8Bounded(json, "SyncAck")
             }
             else -> ProtocolV17Ext.encode(packet)
                 ?: ProtocolV19Ext.encode(packet)
@@ -526,22 +708,33 @@ object DarkDeskProtocol {
         return when (type) {
             TYPE_POINTER -> {
                 require(payload.size == POINTER_PAYLOAD_SIZE)
-                ControlPacket.Pointer(buf.float, buf.float, buf.get(), buf.get())
+                ControlPacket.Pointer(
+                    xNorm = sanitizeFloat(buf.float, -1f, 1f),
+                    yNorm = sanitizeFloat(buf.float, -1f, 1f),
+                    action = buf.get(),
+                    pointerId = buf.get()
+                )
             }
             TYPE_STYLUS -> {
                 require(payload.size == STYLUS_PAYLOAD_SIZE)
-                ControlPacket.Stylus(buf.float, buf.float, buf.float, buf.float, buf.get())
+                ControlPacket.Stylus(
+                    xNorm = sanitizeUnitFloat(buf.float),
+                    yNorm = sanitizeUnitFloat(buf.float),
+                    pressure = sanitizeUnitFloat(buf.float),
+                    tilt = sanitizeFloat(buf.float, -1.5708f, 1.5708f),
+                    action = buf.get()
+                )
             }
             TYPE_KEY -> {
                 require(payload.size == KEY_PAYLOAD_SIZE)
                 ControlPacket.Key(buf.int, buf.get(), buf.get() != 0.toByte())
             }
-            TYPE_CLIPBOARD -> ControlPacket.Clipboard(String(payload, StandardCharsets.UTF_8))
+            TYPE_CLIPBOARD -> ControlPacket.Clipboard(decodeUtf8Safe(payload))
             TYPE_PING_PONG -> {
                 require(payload.size == PING_PONG_PAYLOAD_SIZE)
                 ControlPacket.PingPong(buf.long)
             }
-            TYPE_STREAM_CONFIG -> ControlPacket.StreamConfigFeedback(String(payload, StandardCharsets.UTF_8))
+            TYPE_STREAM_CONFIG -> ControlPacket.StreamConfigFeedback(decodeUtf8Safe(payload))
             TYPE_FILE_CHUNK -> {
                 require(payload.size >= 10) { "FileChunk payload too short" }
                 val nameLen = buf.short.toInt() and 0xFFFF
@@ -588,7 +781,10 @@ object DarkDeskProtocol {
                             playerName = String(nameBytes, StandardCharsets.UTF_8)
                         )
                     }
-                    payload.size == 5 -> ControlPacket.MediaCommand(cmdId = cmdId, volume = buf.float)
+                    payload.size == 5 -> ControlPacket.MediaCommand(
+                        cmdId = cmdId,
+                        volume = sanitizeUnitFloat(buf.float)
+                    )
                     payload.size == 1 -> ControlPacket.MediaCommand(cmdId = cmdId)
                     else -> throw IllegalArgumentException("Invalid MediaCommand length: ${payload.size}")
                 }
@@ -666,8 +862,8 @@ object DarkDeskProtocol {
                     ?: throw IllegalArgumentException("Invalid PresenterEvent JSON")
                 ControlPacket.PresenterEvent(
                     cmd = map["cmd"]?.toString().orEmpty(),
-                    xNorm = map["x_norm"].asDoubleOrNull()?.toFloat() ?: 0.5f,
-                    yNorm = map["y_norm"].asDoubleOrNull()?.toFloat() ?: 0.5f
+                    xNorm = sanitizeUnitFloat(map["x_norm"].asDoubleOrNull()?.toFloat() ?: 0.5f, 0.5f),
+                    yNorm = sanitizeUnitFloat(map["y_norm"].asDoubleOrNull()?.toFloat() ?: 0.5f, 0.5f)
                 )
             }
             TYPE_FIND_PHONE -> {
@@ -736,6 +932,56 @@ object DarkDeskProtocol {
                     biometricVerified = map["biometric_verified"] as? Boolean ?: false
                 )
             }
+            TYPE_CANONICAL_HANDSHAKE -> decodeCanonicalHandshakeJson(String(payload, StandardCharsets.UTF_8))
+            TYPE_NOTIFICATION_DECK_CONFIG_SYNC -> {
+                val text = String(payload, StandardCharsets.UTF_8)
+                require(parseJsonObject(text) != null) { "Invalid NotificationDeckConfigSync JSON" }
+                ControlPacket.NotificationDeckConfigSync(text)
+            }
+            TYPE_TELEMETRY_SNAPSHOT_REQUEST -> ControlPacket.TelemetrySnapshotRequest
+            TYPE_DISPLAY_SESSION_CONTROL -> {
+                val map = parseJsonObject(String(payload, StandardCharsets.UTF_8))
+                    ?: throw IllegalArgumentException("Invalid DisplaySessionControl JSON")
+                val action = map["action"]?.toString()?.trim()?.uppercase().orEmpty()
+                require(action in VALID_DISPLAY_ACTIONS) { "Invalid DisplaySessionControl action: $action" }
+                ControlPacket.DisplaySessionControl(
+                    action = action,
+                    width = map["width"].asIntOrNull() ?: 1920,
+                    height = map["height"].asIntOrNull() ?: 1080,
+                    fps = map["fps"].asIntOrNull() ?: 60,
+                    windowId = map["window_id"]?.toString().orEmpty()
+                )
+            }
+            TYPE_SCRIPT_BUNDLE_PUSH -> {
+                val map = parseJsonObject(String(payload, StandardCharsets.UTF_8))
+                    ?: throw IllegalArgumentException("Invalid ScriptBundlePush JSON")
+                @Suppress("UNCHECKED_CAST")
+                val rawScripts = (map["scripts"] as? List<Any?>).orEmpty()
+                val scripts = rawScripts.mapNotNull { entry ->
+                    val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+                    val filename = sanitizeBundleScriptName(obj["filename"]?.toString().orEmpty())
+                    ScriptBundleItem(
+                        filename = filename,
+                        contentUtf8 = obj["content_utf8"]?.toString().orEmpty(),
+                        sha256 = obj["sha256"]?.toString()?.trim()?.lowercase().orEmpty()
+                    )
+                }
+                ControlPacket.ScriptBundlePush(
+                    scripts = scripts,
+                    autoApproveTrusted = map["auto_approve_trusted"] as? Boolean ?: false
+                )
+            }
+            TYPE_SYNC_ACK -> {
+                val map = parseJsonObject(String(payload, StandardCharsets.UTF_8))
+                    ?: throw IllegalArgumentException("Invalid SyncAck JSON")
+                val status = map["status"]?.toString()?.trim()?.lowercase().takeIf { it == "error" } ?: "ok"
+                ControlPacket.SyncAck(
+                    packetType = map["packet_type"].asIntOrNull() ?: 0,
+                    revisionHash = map["revision_hash"]?.toString().orEmpty(),
+                    status = status,
+                    message = map["message"]?.toString().orEmpty()
+                )
+            }
             else -> ProtocolV19Ext.decode(type, payload)
                 ?: ProtocolV17Ext.decode(type, payload)
                 ?: throw IllegalArgumentException("Unknown control packet type: 0x${type.toUByte().toString(16)}")
@@ -743,13 +989,14 @@ object DarkDeskProtocol {
     }
 
     fun readLengthPrefixedFrame(input: DataInputStream, maxBytes: Int): ByteArray? {
+        val boundedMax = maxBytes.coerceIn(1, MAX_FRAME_CAP_BYTES)
         val length = try {
             input.readInt()
         } catch (_: EOFException) {
             return null
         }
-        if (length <= 0 || length > maxBytes) {
-            throw IOException("Invalid frame length: $length")
+        if (length <= 0 || length > boundedMax) {
+            throw IOException("Invalid frame length: $length (max=$boundedMax)")
         }
         val frame = ByteArray(length)
         input.readFully(frame)
@@ -822,7 +1069,7 @@ object DarkDeskProtocol {
     fun encodeMediaStateJson(m: MediaStatePayload): String {
         val art = m.artBase64Jpeg?.let { "\"${escapeJson(it)}\"" } ?: "null"
         val players = m.players.joinToString(",") { "\"${escapeJson(it)}\"" }
-        return """{"title":"${escapeJson(m.title)}","artist":"${escapeJson(m.artist)}","album":"${escapeJson(m.album)}","art_base64_jpeg_or_null":$art,"position_ms":${m.positionMs.coerceAtLeast(0L)},"duration_ms":${m.durationMs.coerceAtLeast(0L)},"playing":${m.playing},"volume":${formatNum(m.volume.coerceIn(0f, 1f))},"muted":${m.muted},"players":[$players],"active_player":"${escapeJson(m.activePlayer)}"}"""
+        return """{"title":"${escapeJson(m.title)}","artist":"${escapeJson(m.artist)}","album":"${escapeJson(m.album)}","art_base64_jpeg_or_null":$art,"position_ms":${m.positionMs.coerceAtLeast(0L)},"duration_ms":${m.durationMs.coerceAtLeast(0L)},"playing":${m.playing},"volume":${formatNum(sanitizeUnitFloat(m.volume))},"muted":${m.muted},"players":[$players],"active_player":"${escapeJson(m.activePlayer)}"}"""
     }
 
     fun decodeMediaStateJson(rawJson: String): MediaStatePayload? {
@@ -840,7 +1087,7 @@ object DarkDeskProtocol {
             positionMs = map["position_ms"].asLongOrNull() ?: 0L,
             durationMs = map["duration_ms"].asLongOrNull() ?: 0L,
             playing = map["playing"] as? Boolean ?: false,
-            volume = map["volume"].asDoubleOrNull()?.toFloat()?.coerceIn(0f, 1f) ?: 0f,
+            volume = sanitizeUnitFloat(map["volume"].asDoubleOrNull()?.toFloat() ?: 0f),
             muted = map["muted"] as? Boolean ?: false,
             players = players,
             activePlayer = map["active_player"]?.toString()?.takeUnless { it == "null" }.orEmpty()
@@ -887,36 +1134,45 @@ object DarkDeskProtocol {
     }
 
     fun parseQrPairingPayload(rawJson: String): QrPairingPayload? {
-        val fields = parseJsonObject(rawJson.trim()) ?: return null
-        val ip = fields["ip"]?.toString()?.trim().orEmpty()
-        if (ip.isBlank()) return null
-        val videoPort = fields["video_port"].asIntOrNull()?.coerceIn(1, 65535) ?: DEFAULT_VIDEO_PORT
-        val ctrlPort = fields["ctrl_port"].asIntOrNull()?.coerceIn(1, 65535) ?: DEFAULT_CONTROL_PORT
-        val audioPort = fields["audio_port"].asIntOrNull()?.coerceIn(1, 65535) ?: DEFAULT_AUDIO_PORT
-        val pin = fields["pin"]?.toString().orEmpty().filter(Char::isDigit).take(6)
-        val hostName = fields["host_name"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: ip
-        val version = fields["version"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: AppVersion.APP_VERSION
-        val tls = fields["tls"] as? Boolean ?: isVersionAtLeast(version, 1, 6)
-        val sha256Pin = fields["sha256_pin"]?.toString()?.trim().orEmpty()
-        val deviceId = fields["device_id"]?.toString()?.trim().orEmpty()
-        return QrPairingPayload(
-            ip = ip,
-            videoPort = videoPort,
-            ctrlPort = ctrlPort,
-            audioPort = audioPort,
-            pin = pin,
-            hostName = hostName,
-            version = version,
-            tls = tls,
-            sha256Pin = sha256Pin,
-            deviceId = deviceId
-        )
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty() || trimmed.length > 16_384) return null
+        return runCatching {
+            val fields = parseJsonObject(trimmed) ?: return@runCatching null
+            val ip = fields["ip"]?.toString()?.trim().orEmpty()
+            if (ip.isBlank() || ip.any { it.isWhitespace() || it < ' ' }) return@runCatching null
+            val videoPort = fields["video_port"].asIntOrNull()?.coerceIn(1, 65535) ?: DEFAULT_VIDEO_PORT
+            val ctrlPort = fields["ctrl_port"].asIntOrNull()?.coerceIn(1, 65535) ?: DEFAULT_CONTROL_PORT
+            val audioPort = fields["audio_port"].asIntOrNull()?.coerceIn(1, 65535) ?: DEFAULT_AUDIO_PORT
+            val pin = fields["pin"]?.toString().orEmpty().filter(Char::isDigit).take(6)
+            val hostName = fields["host_name"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: ip
+            val version = fields["version"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: AppVersion.APP_VERSION
+            val tls = fields["tls"] as? Boolean ?: isVersionAtLeast(version, 1, 6)
+            val sha256PinRaw = fields["sha256_pin"]?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+                ?: fields["tls_sha256"]?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+                ?: ""
+            val sha256Pin = sha256PinRaw.replace(":", "").trim().lowercase()
+            val deviceId = fields["device_id"]?.toString()?.trim().takeUnless { it.isNullOrBlank() || it == "null" }.orEmpty()
+            QrPairingPayload(
+                ip = ip,
+                videoPort = videoPort,
+                ctrlPort = ctrlPort,
+                audioPort = audioPort,
+                pin = pin,
+                hostName = hostName,
+                version = version,
+                tls = tls,
+                sha256Pin = sha256Pin,
+                deviceId = deviceId
+            )
+        }.getOrNull()
     }
 
     fun sanitizeFilename(raw: String): String {
         val base = raw.replace('\\', '/').substringAfterLast('/').trim()
-        val cleaned = base.replace(Regex("[^A-Za-z0-9._\\- ]"), "_").trimStart('.')
-        return cleaned.ifBlank { "darkdesk_file_${System.currentTimeMillis()}" }.take(120)
+        val cleaned = base.replace(Regex("[^\\p{L}\\p{N}._\\- ]"), "_").trimStart('.')
+        val nonEmpty = cleaned.ifBlank { "darkdesk_file_${System.currentTimeMillis()}" }
+        return truncateUtf8Bytes(nonEmpty, 240)
+            .ifBlank { "darkdesk_file_${System.currentTimeMillis()}" }
     }
 
     fun runSelfTest(): ProtocolSelfTestResult {
@@ -958,7 +1214,16 @@ object DarkDeskProtocol {
             ControlPacket.SmsSync("threads", "t1", "[]"),
             ControlPacket.SmsSend("+15551234567", "Hi"),
             ControlPacket.CallEvent("ringing", "+15551234567", "Alex", false),
-            ControlPacket.DesktopLock("unlock", true)
+            ControlPacket.DesktopLock("unlock", true),
+            buildV21Handshake(platform = "android", sessionMode = SESSION_MODE_CONTROL_ONLY),
+            ControlPacket.NotificationDeckConfigSync("""{"enabled":true,"collapsed_count":3}"""),
+            ControlPacket.TelemetrySnapshotRequest,
+            ControlPacket.DisplaySessionControl(DISPLAY_ACTION_START_EXTEND, 2560, 1440, 120, ""),
+            ControlPacket.ScriptBundlePush(
+                scripts = listOf(ScriptBundleItem("deploy.sh", "#!/usr/bin/env bash\necho ok\n", "0".repeat(64))),
+                autoApproveTrusted = true
+            ),
+            ControlPacket.SyncAck(0x50, "rev_abc123", "ok", "synced")
         ) + ProtocolV17Ext.selfTestSamples() + ProtocolV19Ext.selfTestSamples()
         var totalBytes = 0
         for (sample in samples) {
@@ -986,7 +1251,7 @@ object DarkDeskProtocol {
             passed = true,
             packetCount = samples.size,
             totalBytes = totalBytes,
-            detail = "${samples.size}/74 v1.7 packet types verified ($totalBytes B)"
+            detail = "${samples.size}/${samples.size} v2.1 packet types verified ($totalBytes B)"
         )
     }
 
@@ -1040,6 +1305,7 @@ object DarkDeskProtocol {
 
     private class MiniJsonParser(private val src: String) {
         private var pos = 0
+        private var depth = 0
 
         fun isDone(): Boolean = pos >= src.length
 
@@ -1063,65 +1329,75 @@ object DarkDeskProtocol {
         }
 
         private fun parseObject(): Map<String, Any?>? {
-            val map = linkedMapOf<String, Any?>()
-            pos++
-            skipWs()
-            if (pos < src.length && src[pos] == '}') {
-                pos++
-                return map
-            }
-            while (pos < src.length) {
-                skipWs()
-                if (pos >= src.length || src[pos] != '"') return null
-                val key = parseString() ?: return null
-                skipWs()
-                if (pos >= src.length || src[pos] != ':') return null
+            if (++depth > 16) return null
+            try {
+                val map = linkedMapOf<String, Any?>()
                 pos++
                 skipWs()
-                val isNull = src.startsWith("null", pos)
-                val value = parseValue()
-                if (value == null && !isNull) return null
-                map[key] = value
-                skipWs()
-                if (pos >= src.length) return null
-                when (src[pos]) {
-                    ',' -> pos++
-                    '}' -> {
-                        pos++
-                        return map
-                    }
-                    else -> return null
+                if (pos < src.length && src[pos] == '}') {
+                    pos++
+                    return map
                 }
+                while (pos < src.length) {
+                    skipWs()
+                    if (pos >= src.length || src[pos] != '"') return null
+                    val key = parseString() ?: return null
+                    skipWs()
+                    if (pos >= src.length || src[pos] != ':') return null
+                    pos++
+                    skipWs()
+                    val isNull = src.startsWith("null", pos)
+                    val value = parseValue()
+                    if (value == null && !isNull) return null
+                    map[key] = value
+                    skipWs()
+                    if (pos >= src.length) return null
+                    when (src[pos]) {
+                        ',' -> pos++
+                        '}' -> {
+                            pos++
+                            return map
+                        }
+                        else -> return null
+                    }
+                }
+                return null
+            } finally {
+                depth--
             }
-            return null
         }
 
         private fun parseArray(): List<Any?>? {
-            val list = mutableListOf<Any?>()
-            pos++
-            skipWs()
-            if (pos < src.length && src[pos] == ']') {
+            if (++depth > 16) return null
+            try {
+                val list = mutableListOf<Any?>()
                 pos++
-                return list
-            }
-            while (pos < src.length) {
                 skipWs()
-                val isNull = src.startsWith("null", pos)
-                val value = parseValue()
-                if (value == null && !isNull) return null
-                list.add(value)
-                skipWs()
-                if (pos >= src.length) return null
-                when (src[pos]) {
-                    ',' -> pos++
-                    ']' -> {
-                        pos++
-                        return list
-                    }
-                    else -> return null
+                if (pos < src.length && src[pos] == ']') {
+                    pos++
+                    return list
                 }
+                while (pos < src.length) {
+                    skipWs()
+                    val isNull = src.startsWith("null", pos)
+                    val value = parseValue()
+                    if (value == null && !isNull) return null
+                    list.add(value)
+                    skipWs()
+                    if (pos >= src.length) return null
+                    when (src[pos]) {
+                        ',' -> pos++
+                        ']' -> {
+                            pos++
+                            return list
+                        }
+                        else -> return null
+                    }
+                }
+                return null
+            } finally {
+                depth--
             }
-            return null
         }
 
         private fun parseString(): String? {
@@ -1244,7 +1520,9 @@ data class HandshakeInfo(
     val deviceId: String = "",
     val deviceName: String = "",
     val enabledPlugins: List<String> = emptyList(),
-    val tlsEnabled: Boolean = false
+    val tlsEnabled: Boolean = false,
+    val platform: String = "",
+    val sessionMode: String = DarkDeskProtocol.SESSION_MODE_CONTROL_ONLY
 ) {
     val supportsCompanion: Boolean
         get() = DarkDeskProtocol.isVersionAtLeast(protocolVersion, 1, 4) ||
@@ -1259,7 +1537,18 @@ data class HandshakeInfo(
         get() = DarkDeskProtocol.isVersionAtLeast(protocolVersion, 1, 7) ||
             capabilities.contains("terminal") ||
             capabilities.contains("panic_lock")
+
+    val supportsV21: Boolean
+        get() = DarkDeskProtocol.isVersionAtLeast(protocolVersion, 2, 1) ||
+            capabilities.contains("control_plane")
 }
+
+@Immutable
+data class ScriptBundleItem(
+    val filename: String,
+    val contentUtf8: String,
+    val sha256: String
+)
 
 sealed class ControlPacket(val typeId: Byte) {
     data class Pointer(
@@ -1396,6 +1685,110 @@ sealed class ControlPacket(val typeId: Byte) {
     data class MacroDelete(val macroId: String) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_DELETE)
     data class MacroCommandExecute(val macroId: String, val confirmed: Boolean = false, val sourceSurface: String = "companion") : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_EXECUTE)
     data class MacroCommandOutput(val macroId: String, val status: String, val exitCode: Int = 0, val stdoutChunk: String = "", val stderrChunk: String = "", val durationMs: Long = 0L) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_OUTPUT)
+
+    // v2.0 & v2.1 Canonical Handshake (0x00), Shade Sync (0x55–0x56), On-Demand Display, Bundle Transfer & SyncAck (0x57–0x59)
+    data class CanonicalHandshake(
+        val version: String = DarkDeskProtocol.PROTOCOL_VERSION,
+        val protocolVersion: String = DarkDeskProtocol.PROTOCOL_VERSION,
+        val platform: String = "android",
+        val sessionMode: String = DarkDeskProtocol.SESSION_MODE_CONTROL_ONLY,
+        val capabilities: List<String> = AppVersion.V21_CANONICAL_CAPABILITIES,
+        val deviceId: String = "",
+        val deviceName: String = "",
+        val pin: String = ""
+    ) : ControlPacket(DarkDeskProtocol.TYPE_CANONICAL_HANDSHAKE)
+
+    data class NotificationDeckConfigSync(val payloadJson: String) : ControlPacket(DarkDeskProtocol.TYPE_NOTIFICATION_DECK_CONFIG_SYNC)
+    data object TelemetrySnapshotRequest : ControlPacket(DarkDeskProtocol.TYPE_TELEMETRY_SNAPSHOT_REQUEST)
+
+    data class DisplaySessionControl(
+        val action: String = DarkDeskProtocol.DISPLAY_ACTION_STOP,
+        val width: Int = 1920,
+        val height: Int = 1080,
+        val fps: Int = 60,
+        val windowId: String = ""
+    ) : ControlPacket(DarkDeskProtocol.TYPE_DISPLAY_SESSION_CONTROL)
+
+    data class ScriptBundlePush(
+        val scripts: List<ScriptBundleItem>,
+        val autoApproveTrusted: Boolean = false
+    ) : ControlPacket(DarkDeskProtocol.TYPE_SCRIPT_BUNDLE_PUSH)
+
+    data class SyncAck(
+        val packetType: Int,
+        val revisionHash: String = "",
+        val status: String = "ok",
+        val message: String = ""
+    ) : ControlPacket(DarkDeskProtocol.TYPE_SYNC_ACK)
+}
+
+/**
+ * Incremental big-endian `[1-byte type][2-byte length][payload]` stream frame decoder matching Linux `ControlStreamDecoder`.
+ */
+class ControlStreamDecoder {
+    private var buf = ByteArray(1024)
+    private var readPos = 0
+    private var writePos = 0
+
+    fun reset() {
+        readPos = 0
+        writePos = 0
+    }
+
+    fun feed(chunk: ByteArray): List<ControlPacket> {
+        if (chunk.isEmpty()) return emptyList()
+        ensureCapacity(chunk.size)
+        System.arraycopy(chunk, 0, buf, writePos, chunk.size)
+        writePos += chunk.size
+
+        val out = mutableListOf<ControlPacket>()
+        try {
+            while (writePos - readPos >= 3) {
+                val typeByte = buf[readPos]
+                val lenHigh = buf[readPos + 1].toInt() and 0xFF
+                val lenLow = buf[readPos + 2].toInt() and 0xFF
+                val payloadLen = (lenHigh shl 8) or lenLow
+                if (payloadLen > DarkDeskProtocol.MAX_CONTROL_PAYLOAD_BYTES) {
+                    reset()
+                    throw IOException("Invalid control payload length: $payloadLen")
+                }
+                val totalLen = 3 + payloadLen
+                if (writePos - readPos < totalLen) break
+                val payload = buf.copyOfRange(readPos + 3, readPos + totalLen)
+                readPos += totalLen
+                out.add(DarkDeskProtocol.decodeControlPayload(typeByte, payload))
+            }
+        } finally {
+            compactIfNeeded()
+        }
+        return out
+    }
+
+    private fun ensureCapacity(extra: Int) {
+        if (writePos + extra <= buf.size) return
+        compactIfNeeded(force = true)
+        if (writePos + extra <= buf.size) return
+        val required = writePos.toLong() + extra.toLong()
+        if (required > DarkDeskProtocol.MAX_STREAM_DECODER_BUFFER_BYTES) {
+            reset()
+            throw IOException("Control stream buffer overflow ($required bytes)")
+        }
+        val newCap = maxOf(buf.size * 2, required.toInt())
+        buf = buf.copyOf(newCap)
+    }
+
+    private fun compactIfNeeded(force: Boolean = false) {
+        if (readPos == 0) return
+        if (readPos == writePos) {
+            readPos = 0
+            writePos = 0
+        } else if (force || readPos > 4096) {
+            val remaining = writePos - readPos
+            System.arraycopy(buf, readPos, buf, 0, remaining)
+            readPos = 0
+            writePos = remaining
+        }
+    }
 }
 
 @Immutable
@@ -1467,3 +1860,141 @@ data class TelemetrySnapshot(
     val resolution: String = "—",
     val adaptiveTargetMbps: Int = 16
 )
+
+enum class SyncRevisionDecision {
+    APPLY,
+    SKIP_ECHO_SAME_REVISION,
+    SKIP_STALE_TIMESTAMP,
+    SKIP_TIE_BREAK_LOCAL
+}
+
+/**
+ * Deterministic `0x59` SyncAck and monotonic `updated_at_ms` conflict resolver preventing infinite
+ * `0x50` (Macro Catalog) and `0x55` (Notification Shade Deck) echo loops between Android and Linux Host.
+ */
+object SyncLoopGuard {
+    fun computeRevisionHash(canonicalJson: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(canonicalJson.toByteArray(StandardCharsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun evaluateRemoteSync(
+        localRevisionHash: String,
+        localUpdatedAtMs: Long,
+        remoteRevisionHash: String,
+        remoteUpdatedAtMs: Long,
+        lastAckedRevisionHash: String? = null
+    ): SyncRevisionDecision {
+        val normLocal = localRevisionHash.trim().lowercase()
+        val normRemote = remoteRevisionHash.trim().lowercase()
+        val normAcked = lastAckedRevisionHash?.trim()?.lowercase()
+        if (normRemote.isNotEmpty() && (normRemote == normLocal || normRemote == normAcked)) {
+            return SyncRevisionDecision.SKIP_ECHO_SAME_REVISION
+        }
+        if (remoteUpdatedAtMs < localUpdatedAtMs) {
+            return SyncRevisionDecision.SKIP_STALE_TIMESTAMP
+        }
+        if (remoteUpdatedAtMs == localUpdatedAtMs && normLocal.isNotEmpty() && normRemote <= normLocal) {
+            return SyncRevisionDecision.SKIP_TIE_BREAK_LOCAL
+        }
+        return SyncRevisionDecision.APPLY
+    }
+
+    fun buildSyncAck(
+        packetType: Byte,
+        revisionHash: String,
+        ok: Boolean = true,
+        message: String = if (ok) "synced" else "rejected"
+    ): ControlPacket.SyncAck = ControlPacket.SyncAck(
+        packetType = packetType.toInt() and 0xFF,
+        revisionHash = revisionHash.trim().lowercase(),
+        status = if (ok) "ok" else "error",
+        message = message
+    )
+}
+
+/**
+ * Per-session stateful echo-suppression and `0x59` SyncAck ledger for bidirectional state channels.
+ */
+class SyncAckTracker {
+    private data class TrackedState(
+        var lastSentHash: String = "",
+        var lastSentAtMs: Long = 0L,
+        var lastAckedHash: String = "",
+        var lastAppliedRemoteHash: String = "",
+        var highestUpdatedAtMs: Long = 0L
+    )
+
+    private val lock = Any()
+    private val byType = mutableMapOf<Int, TrackedState>()
+
+    private fun stateFor(typeInt: Int): TrackedState = byType.getOrPut(typeInt) { TrackedState() }
+
+    fun shouldSend(
+        packetType: Byte,
+        revisionHash: String,
+        nowMs: Long = System.currentTimeMillis(),
+        minCooldownMs: Long = 250L
+    ): Boolean = synchronized(lock) {
+        val hash = revisionHash.trim().lowercase()
+        if (hash.isEmpty()) return true
+        val st = stateFor(packetType.toInt() and 0xFF)
+        if (hash == st.lastAckedHash || hash == st.lastAppliedRemoteHash) return false
+        if (hash == st.lastSentHash && (nowMs - st.lastSentAtMs) < minCooldownMs) return false
+        true
+    }
+
+    fun markSent(
+        packetType: Byte,
+        revisionHash: String,
+        updatedAtMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ) = synchronized(lock) {
+        val st = stateFor(packetType.toInt() and 0xFF)
+        st.lastSentHash = revisionHash.trim().lowercase()
+        st.lastSentAtMs = nowMs
+        if (updatedAtMs > st.highestUpdatedAtMs) st.highestUpdatedAtMs = updatedAtMs
+    }
+
+    fun evaluateIncoming(
+        packetType: Byte,
+        localRevisionHash: String,
+        localUpdatedAtMs: Long,
+        remoteRevisionHash: String,
+        remoteUpdatedAtMs: Long
+    ): SyncRevisionDecision = synchronized(lock) {
+        val typeInt = packetType.toInt() and 0xFF
+        val st = stateFor(typeInt)
+        val effectiveTs = maxOf(localUpdatedAtMs, st.highestUpdatedAtMs)
+        val decision = SyncLoopGuard.evaluateRemoteSync(
+            localRevisionHash = localRevisionHash.ifBlank { st.lastSentHash },
+            localUpdatedAtMs = effectiveTs,
+            remoteRevisionHash = remoteRevisionHash,
+            remoteUpdatedAtMs = remoteUpdatedAtMs,
+            lastAckedRevisionHash = st.lastAckedHash
+        )
+        if (decision == SyncRevisionDecision.APPLY) {
+            st.lastAppliedRemoteHash = remoteRevisionHash.trim().lowercase()
+            if (remoteUpdatedAtMs > st.highestUpdatedAtMs) st.highestUpdatedAtMs = remoteUpdatedAtMs
+        }
+        decision
+    }
+
+    fun onReceiveAck(ack: ControlPacket.SyncAck): Boolean = synchronized(lock) {
+        if (!ack.status.equals("ok", ignoreCase = true)) return false
+        val st = stateFor(ack.packetType and 0xFF)
+        val normHash = ack.revisionHash.trim().lowercase()
+        if (normHash.isEmpty()) return false
+        st.lastAckedHash = normHash
+        true
+    }
+
+    fun lastAckedRevision(packetType: Byte): String = synchronized(lock) {
+        byType[packetType.toInt() and 0xFF]?.lastAckedHash.orEmpty()
+    }
+
+    fun reset() = synchronized(lock) {
+        byType.clear()
+    }
+}

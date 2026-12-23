@@ -15,6 +15,7 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.util.Base64
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.AppVersion
 import com.example.MainActivity
@@ -80,14 +81,23 @@ class DarkDeskMediaService : Service() {
                 val artB64 = intent?.getStringExtra(EXTRA_ART_B64)
                 updateSession(title, artist, album, playing, posMs, durMs, artB64)
                 val notif = buildNotification(title, artist, playing)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notif,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notif)
+                val startedForeground = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notif,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notif)
+                    }
+                    true
+                }.onFailure { e ->
+                    Log.w("DarkDeskMediaService", "Unable to start media FGS: ${e.message}")
+                }.getOrDefault(false)
+                if (!startedForeground) {
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
             }
         }

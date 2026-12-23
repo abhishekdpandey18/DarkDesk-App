@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Discovers Linux DarkDesk hosts broadcasting `_darkdesk._tcp.` over the local Wi-Fi network
@@ -23,7 +25,13 @@ class NsdDiscoveryManager(context: Context) {
     private val appContext = context.applicationContext
     private val nsdManager = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private val isReleased = AtomicBoolean(false)
     private val callbackExecutor = Executors.newSingleThreadExecutor()
+    private val safeCallbackExecutor = Executor { runnable ->
+        if (!isReleased.get() && !callbackExecutor.isShutdown) {
+            runCatching { callbackExecutor.execute(runnable) }
+        }
+    }
 
     private var multicastLock: WifiManager.MulticastLock? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
@@ -39,7 +47,7 @@ class NsdDiscoveryManager(context: Context) {
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     fun startDiscovery() {
-        if (_isScanning.value) return
+        if (isReleased.get() || _isScanning.value) return
         val manager = nsdManager
         if (manager == null) {
             _errorMessage.value = "Network Service Discovery is unavailable on this device."
@@ -157,7 +165,7 @@ class NsdDiscoveryManager(context: Context) {
 
             activeInfoCallbacks[key] = callback
             runCatching {
-                manager.registerServiceInfoCallback(serviceInfo, callbackExecutor, callback)
+                manager.registerServiceInfoCallback(serviceInfo, safeCallbackExecutor, callback)
             }.onFailure {
                 activeInfoCallbacks.remove(key)
             }
@@ -235,8 +243,9 @@ class NsdDiscoveryManager(context: Context) {
     }
 
     fun release() {
+        if (!isReleased.compareAndSet(false, true)) return
         stopDiscovery()
-        callbackExecutor.shutdown()
+        runCatching { callbackExecutor.shutdown() }
     }
 
     companion object {

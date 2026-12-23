@@ -176,11 +176,11 @@ object ShadeActionCatalog {
     val BUILT_IN: List<ShadeActionSpec> = listOf(
         // Power & Session
         ShadeActionSpec("lock_pc", "Lock", "Lock PC", ShadeActionCategory.POWER, "lock", "#00E5FF", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "lock_screen", isSensitive = false),
-        ShadeActionSpec("sleep_pc", "Sleep", "Sleep PC", ShadeActionCategory.POWER, "sleep", "#8B5CF6", DarkDeskProtocol.TYPE_COMPANION_ACTION, "sleep", isSensitive = true),
-        ShadeActionSpec("shutdown_pc", "Power", "Shutdown PC", ShadeActionCategory.POWER, "power", "#EF4444", DarkDeskProtocol.TYPE_COMPANION_ACTION, "shutdown", isSensitive = true),
-        ShadeActionSpec("reboot_pc", "Reboot", "Reboot PC", ShadeActionCategory.POWER, "refresh", "#F97316", DarkDeskProtocol.TYPE_COMPANION_ACTION, "reboot", isSensitive = true),
+        ShadeActionSpec("sleep_pc", "Sleep", "Sleep PC", ShadeActionCategory.POWER, "sleep", "#8B5CF6", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "sleep", isSensitive = true),
+        ShadeActionSpec("shutdown_pc", "Power", "Shutdown PC", ShadeActionCategory.POWER, "power", "#EF4444", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "shutdown", isSensitive = true),
+        ShadeActionSpec("reboot_pc", "Reboot", "Reboot PC", ShadeActionCategory.POWER, "refresh", "#F97316", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "reboot", isSensitive = true),
         ShadeActionSpec("panic_lock", "Panic", "Panic Lock", ShadeActionCategory.POWER, "shield", "#EF4444", DarkDeskProtocol.TYPE_PANIC_LOCK, "panic_lock", isSensitive = true),
-        ShadeActionSpec("screen_off", "DPMS", "Screen Off", ShadeActionCategory.POWER, "display", "#64748B", DarkDeskProtocol.TYPE_COMPANION_ACTION, "screen_off", isSensitive = false),
+        ShadeActionSpec("screen_off", "DPMS", "Screen Off", ShadeActionCategory.POWER, "display", "#64748B", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "screen_off", isSensitive = false),
         ShadeActionSpec("unlock_pc", "Unlock", "Unlock PC", ShadeActionCategory.POWER, "unlock", "#10B981", DarkDeskProtocol.TYPE_DESKTOP_LOCK, "unlock", isSensitive = true),
 
         // Media & Volume
@@ -190,13 +190,13 @@ object ShadeActionCatalog {
         ShadeActionSpec("vol_up", "Vol +", "Volume Up", ShadeActionCategory.MEDIA, "vol_up", "#3E91FF", DarkDeskProtocol.TYPE_MEDIA_COMMAND, "volume_up"),
         ShadeActionSpec("vol_down", "Vol -", "Volume Down", ShadeActionCategory.MEDIA, "vol_down", "#3E91FF", DarkDeskProtocol.TYPE_MEDIA_COMMAND, "volume_down"),
         ShadeActionSpec("mute_audio", "Mute", "Mute Audio", ShadeActionCategory.MEDIA, "mute", "#F59E0B", DarkDeskProtocol.TYPE_MEDIA_COMMAND, "mute"),
-        ShadeActionSpec("mute_mic", "Mic", "Mute Mic", ShadeActionCategory.MEDIA, "mic_off", "#EC4899", DarkDeskProtocol.TYPE_COMPANION_ACTION, "toggle_mic"),
+        ShadeActionSpec("mute_mic", "Mic", "Mute Mic", ShadeActionCategory.MEDIA, "mic_off", "#EC4899", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "toggle_mic"),
 
         // Display & Streaming
-        ShadeActionSpec("extend_display", "Extend", "Extend Display", ShadeActionCategory.DISPLAY, "display", "#00E5FF", DarkDeskProtocol.TYPE_COMPANION_ACTION, "display_extend"),
-        ShadeActionSpec("mirror_display", "Mirror", "Mirror Display", ShadeActionCategory.DISPLAY, "display", "#3E91FF", DarkDeskProtocol.TYPE_COMPANION_ACTION, "display_mirror"),
-        ShadeActionSpec("single_window", "Window", "Single Window", ShadeActionCategory.DISPLAY, "window", "#8B5CF6", DarkDeskProtocol.TYPE_COMPANION_ACTION, "single_window"),
-        ShadeActionSpec("webcam_mode", "Webcam", "Webcam Mode", ShadeActionCategory.DISPLAY, "camera", "#EC4899", DarkDeskProtocol.TYPE_COMPANION_ACTION, "webcam_mode"),
+        ShadeActionSpec("extend_display", "Extend", "Extend Display", ShadeActionCategory.DISPLAY, "display", "#00E5FF", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "display_extend"),
+        ShadeActionSpec("mirror_display", "Mirror", "Mirror Display", ShadeActionCategory.DISPLAY, "display", "#3E91FF", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "display_mirror"),
+        ShadeActionSpec("single_window", "Window", "Single Window", ShadeActionCategory.DISPLAY, "window", "#8B5CF6", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "single_window"),
+        ShadeActionSpec("webcam_mode", "Webcam", "Webcam Mode", ShadeActionCategory.DISPLAY, "camera", "#EC4899", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "webcam_mode"),
         ShadeActionSpec("record_screen", "Record", "Record Screen", ShadeActionCategory.DISPLAY, "record", "#EF4444", DarkDeskProtocol.TYPE_HOST_RECORD, "toggle_record"),
         ShadeActionSpec("pc_screenshot", "Shot", "PC Screenshot", ShadeActionCategory.DISPLAY, "screenshot", "#10B981", DarkDeskProtocol.TYPE_HOST_SCREENSHOT, "screenshot"),
 
@@ -212,11 +212,11 @@ object ShadeActionCatalog {
 
         // Productivity & Tools
         ShadeActionSpec("clip_to_pc", "Clip →", "Clipboard → PC", ShadeActionCategory.PRODUCTIVITY, "clipboard", "#00E5FF", DarkDeskProtocol.TYPE_CLIPBOARD, "push_clipboard"),
-        ShadeActionSpec("pc_to_clip", "← Clip", "PC → Clipboard", ShadeActionCategory.PRODUCTIVITY, "clipboard", "#3E91FF", DarkDeskProtocol.TYPE_COMPANION_ACTION, "pull_clipboard"),
-        ShadeActionSpec("pomodoro_toggle", "Timer", "Pomodoro", ShadeActionCategory.PRODUCTIVITY, "focus", "#F97316", DarkDeskProtocol.TYPE_COMPANION_ACTION, "pomodoro_toggle"),
-        ShadeActionSpec("focus_mode", "Focus", "Focus Mode", ShadeActionCategory.PRODUCTIVITY, "focus", "#10B981", DarkDeskProtocol.TYPE_COMPANION_ACTION, "focus_mode"),
-        ShadeActionSpec("meeting_mode", "Meet", "Meeting Mode", ShadeActionCategory.PRODUCTIVITY, "camera", "#F59E0B", DarkDeskProtocol.TYPE_COMPANION_ACTION, "meeting_mode"),
-        ShadeActionSpec("wol_wake", "Wake", "Wake-on-LAN", ShadeActionCategory.PRODUCTIVITY, "bolt", "#00E5FF", DarkDeskProtocol.TYPE_COMPANION_ACTION, "wol_wake"),
+        ShadeActionSpec("pc_to_clip", "← Clip", "PC → Clipboard", ShadeActionCategory.PRODUCTIVITY, "clipboard", "#3E91FF", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "pull_clipboard"),
+        ShadeActionSpec("pomodoro_toggle", "Timer", "Pomodoro", ShadeActionCategory.PRODUCTIVITY, "focus", "#F97316", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "pomodoro_toggle"),
+        ShadeActionSpec("focus_mode", "Focus", "Focus Mode", ShadeActionCategory.PRODUCTIVITY, "focus", "#10B981", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "focus_mode"),
+        ShadeActionSpec("meeting_mode", "Meet", "Meeting Mode", ShadeActionCategory.PRODUCTIVITY, "camera", "#F59E0B", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "meeting_mode"),
+        ShadeActionSpec("wol_wake", "Wake", "Wake-on-LAN", ShadeActionCategory.PRODUCTIVITY, "bolt", "#00E5FF", DarkDeskProtocol.TYPE_ACTION_TRIGGER, "wol_wake"),
 
         // Convenience Developer Preset Keys (fall back gracefully if no macro override exists)
         ShadeActionSpec("terminal_macro", "Term", "Open Terminal", ShadeActionCategory.WINDOW, "terminal", "#10B981", DarkDeskProtocol.TYPE_KEY, "CTRL+ALT+T"),

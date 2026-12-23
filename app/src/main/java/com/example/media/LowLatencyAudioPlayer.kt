@@ -41,8 +41,8 @@ class LowLatencyAudioPlayer(
         stop()
         currentVolume = initialVolume.coerceIn(0f, 1f)
         runCatching {
-            val minBuf = AudioTrack.getMinBufferSize(sampleRateHz, channelConfig, encoding)
-                .coerceAtLeast(4096)
+            val rawMin = AudioTrack.getMinBufferSize(sampleRateHz, channelConfig, encoding)
+            val minBuf = (if (rawMin > 0) rawMin else 8192).coerceAtLeast(4096)
             val attributes = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -53,15 +53,24 @@ class LowLatencyAudioPlayer(
                 .setChannelMask(channelConfig)
                 .setEncoding(encoding)
                 .build()
-            val builder = AudioTrack.Builder()
-                .setAudioAttributes(attributes)
-                .setAudioFormat(format)
-                .setBufferSizeInBytes(minBuf * 2)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            val audioTrack = runCatching {
+                val builder = AudioTrack.Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                }
+                builder.build()
+            }.getOrElse {
+                AudioTrack.Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
             }
-            val audioTrack = builder.build()
             audioTrack.setVolume(currentVolume)
             audioTrack.play()
             track = audioTrack

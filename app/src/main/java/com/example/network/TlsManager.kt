@@ -1,12 +1,14 @@
 package com.example.network
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Log
 import java.io.IOException
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -55,13 +57,24 @@ object TlsManager {
                 if (!ks.containsAlias(KEY_ALIAS)) {
                     generateSelfSignedIdentity()
                 }
-                val entry = ks.getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+                var entry = ks.getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
                     ?: run {
                         ks.deleteEntry(KEY_ALIAS)
                         generateSelfSignedIdentity()
                         ks.getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
                     }
                     ?: return@synchronized null
+                val supportsDigestNone = runCatching {
+                    val kf = KeyFactory.getInstance(entry.privateKey.algorithm, KEYSTORE_PROVIDER)
+                    val info = kf.getKeySpec(entry.privateKey, KeyInfo::class.java)
+                    KeyProperties.DIGEST_NONE in info.digests
+                }.getOrDefault(true)
+                if (!supportsDigestNone) {
+                    ks.deleteEntry(KEY_ALIAS)
+                    generateSelfSignedIdentity()
+                    entry = ks.getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+                        ?: return@synchronized null
+                }
                 val chain = entry.certificateChain.filterIsInstance<X509Certificate>().toTypedArray()
                 if (chain.isEmpty()) return@synchronized null
                 val fp = sha256Hex(chain[0].encoded)
@@ -71,8 +84,8 @@ object TlsManager {
                     fingerprintHex = fp,
                     verificationCode = fingerprintToSixDigits(fp)
                 ).also { cachedIdentity = it }
-            } catch (e: Exception) {
-                Log.w(TAG, "AndroidKeyStore identity unavailable: ${e.message}")
+            } catch (t: Throwable) {
+                safeLogW("AndroidKeyStore identity unavailable: ${t.message}")
                 null
             }
         }
@@ -87,7 +100,11 @@ object TlsManager {
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
         )
             .setAlgorithmParameterSpec(java.security.spec.ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384)
+            .setDigests(
+                KeyProperties.DIGEST_NONE,
+                KeyProperties.DIGEST_SHA256,
+                KeyProperties.DIGEST_SHA384
+            )
             .setCertificateSubject(X500Principal("CN=DarkDesk-Android"))
             .setCertificateSerialNumber(serial)
             .setCertificateNotBefore(Date(now - 60_000L))
@@ -129,6 +146,7 @@ object TlsManager {
         port: Int,
         expectedFingerprint: String,
         connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        handshakeTimeoutMs: Int = HANDSHAKE_TIMEOUT_MS,
         onVerifyUnknownCert: ((fingerprintHex: String, sixDigitCode: String) -> Boolean)? = null
     ): Pair<SSLSocket, String> {
         val identity = ensureIdentity()
@@ -140,7 +158,7 @@ object TlsManager {
                     ?: throw CertificateException("Missing server certificate")
                 val fp = sha256Hex(leaf.encoded)
                 capturedPeerFp[0] = fp
-                val expected = expectedFingerprint.lowercase().trim()
+                val expected = expectedFingerprint.replace(":", "").lowercase().trim()
                 if (expected.isNotEmpty() && fp.equals(expected, ignoreCase = true)) {
                     return
                 }
@@ -156,20 +174,23 @@ object TlsManager {
 
         val sslContext = buildSslContext(identity, arrayOf(trustManager))
         val rawSocket = Socket()
-        rawSocket.tcpNoDelay = true
-        rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
-        val sslSocket = sslContext.socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket
-        sslSocket.tcpNoDelay = true
-        sslSocket.soTimeout = HANDSHAKE_TIMEOUT_MS
-        enableModernProtocols(sslSocket)
+        var sslSocket: SSLSocket? = null
         try {
+            rawSocket.tcpNoDelay = true
+            rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            sslSocket = (sslContext.socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket).apply {
+                tcpNoDelay = true
+                soTimeout = handshakeTimeoutMs
+                enableModernProtocols(this)
+            }
             sslSocket.startHandshake()
             sslSocket.soTimeout = 0
+            return sslSocket to capturedPeerFp[0]
         } catch (e: Exception) {
-            runCatching { sslSocket.close() }
+            runCatching { sslSocket?.close() }
+            runCatching { rawSocket.close() }
             throw IOException(e.message ?: "TLS handshake failed", e)
         }
-        return sslSocket to capturedPeerFp[0]
     }
 
     fun createServerSocket(port: Int): SSLServerSocket? {
@@ -198,7 +219,18 @@ object TlsManager {
                     keyType: Array<out String>?,
                     issuers: Array<out java.security.Principal>?,
                     socket: Socket?
-                ): String = KEY_ALIAS
+                ): String? {
+                    val alg = id.privateKey.algorithm
+                    return if (keyType == null || keyType.any {
+                            it.equals(alg, ignoreCase = true) ||
+                                (it.startsWith("EC", ignoreCase = true) && alg == "EC")
+                        }
+                    ) {
+                        KEY_ALIAS
+                    } else {
+                        null
+                    }
+                }
 
                 override fun getServerAliases(keyType: String?, issuers: Array<out java.security.Principal>?): Array<String> =
                     arrayOf(KEY_ALIAS)
@@ -207,7 +239,17 @@ object TlsManager {
                     keyType: String?,
                     issuers: Array<out java.security.Principal>?,
                     socket: Socket?
-                ): String = KEY_ALIAS
+                ): String? {
+                    val alg = id.privateKey.algorithm
+                    return if (keyType == null ||
+                        keyType.equals(alg, ignoreCase = true) ||
+                        (keyType.startsWith("EC", ignoreCase = true) && alg == "EC")
+                    ) {
+                        KEY_ALIAS
+                    } else {
+                        null
+                    }
+                }
 
                 override fun getCertificateChain(alias: String?): Array<X509Certificate>? =
                     if (alias == KEY_ALIAS) id.chain else null
@@ -237,4 +279,8 @@ object TlsManager {
      */
     fun isTlsRecordHeader(firstByte: Int, secondByte: Int): Boolean =
         firstByte == 0x16 && secondByte == 0x03
+
+    private fun safeLogW(msg: String) {
+        runCatching { Log.w(TAG, msg) }
+    }
 }

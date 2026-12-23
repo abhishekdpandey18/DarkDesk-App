@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
@@ -403,6 +404,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     val portForwards: StateFlow<List<PortForwardRule>> = dataStore.portForwardsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    @Volatile
     private var didAutoUsbConnect = false
     private val audioVolumeBatcher = ControlBatcher<Float>(
         scope = viewModelScope,
@@ -745,16 +747,26 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                         val label = if (count > 1) "$count hosts · $mode" else "${state.host.name} · $mode"
                         DarkDeskConnectionService.start(appContext, label)
                         QsTileHelper.requestRefreshAll(appContext)
-                        viewModelScope.launch { macroSyncRepo.flushOfflineQueue() }
-                        if (settings.value.safTreeUri.isNotBlank() && isPluginEnabled(DarkDeskPlugin.SFTP)) {
-                            startSafBridgeAndAdvertise(settings.value.safTreeUri)
+                        if (settings.value.audioReceiverEnabled) {
+                            val vol = settings.value.audioVolume
+                            viewModelScope.launch(Dispatchers.IO) { audioPlayer.start(vol) }
+                        }
+                        viewModelScope.launch(Dispatchers.IO) { macroSyncRepo.flushOfflineQueue() }
+                        val safUri = settings.value.safTreeUri
+                        if (safUri.isNotBlank() && isPluginEnabled(DarkDeskPlugin.SFTP)) {
+                            viewModelScope.launch(Dispatchers.IO) { startSafBridgeAndAdvertise(safUri) }
                         }
                     }
                     is ConnectionState.Disconnected, is ConnectionState.Error -> {
                         companionRepo.markHostDisconnected()
                         QsTileHelper.requestRefreshAll(appContext)
-                        if (sessionClients.isEmpty()) {
+                        val anyAlive = sessionClients.values.any {
+                            val s = it.connectionState.value
+                            s is ConnectionState.Connected || s is ConnectionState.Connecting || s is ConnectionState.Reconnecting
+                        }
+                        if (!anyAlive) {
                             transportGuard.releaseLowLatencyLock()
+                            viewModelScope.launch(Dispatchers.IO) { audioPlayer.stop() }
                             DarkDeskConnectionService.stop(appContext)
                             DarkDeskMediaService.stop(appContext)
                             safBridge.stop()
@@ -773,14 +785,20 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // USB auto-connect on launch if enabled and tunnel detected
+        // USB auto-connect on launch if enabled and tunnel detected (never hijack active/manual session)
         viewModelScope.launch {
             val prefs = dataStore.settingsFlow.first()
-            if (prefs.autoConnectOnUsbPlugIn && !didAutoUsbConnect) {
-                if (usbDetector.probeOnce()) {
-                    didAutoUsbConnect = true
-                    connectUsb()
-                }
+            if (prefs.autoConnectOnUsbPlugIn &&
+                !didAutoUsbConnect &&
+                _activeHostId.value == null &&
+                connectionState.value is ConnectionState.Disconnected &&
+                usbDetector.probeOnce() &&
+                !didAutoUsbConnect &&
+                _activeHostId.value == null &&
+                connectionState.value is ConnectionState.Disconnected
+            ) {
+                didAutoUsbConnect = true
+                connectUsb()
             }
         }
     }
@@ -788,9 +806,13 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     private fun createClient(): DarkDeskClient = DarkDeskClient(
         scope = viewModelScope,
         onVerifyTlsCert = { host, fingerprintHex, sixDigits ->
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return@DarkDeskClient false
+            }
             val latch = CountDownLatch(1)
             val accepted = AtomicBoolean(false)
-            _pendingPairing.value = PairingVerificationRequest(
+            lateinit var req: PairingVerificationRequest
+            req = PairingVerificationRequest(
                 hostId = host.id,
                 hostName = host.name,
                 ipAddress = host.ipAddress,
@@ -798,16 +820,16 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 sha256Fingerprint = fingerprintHex.take(24).uppercase(),
                 onDecision = { ok ->
                     accepted.set(ok)
-                    _pendingPairing.value = null
+                    _pendingPairing.compareAndSet(req, null)
                     latch.countDown()
                 }
             )
-            val completed = runCatching { latch.await(45, TimeUnit.SECONDS) }.getOrDefault(false)
-            if (!completed) {
-                _pendingPairing.value = null
-                false
-            } else {
-                accepted.get()
+            _pendingPairing.value = req
+            try {
+                val completed = runCatching { latch.await(45, TimeUnit.SECONDS) }.getOrDefault(false)
+                completed && accepted.get()
+            } finally {
+                _pendingPairing.compareAndSet(req, null)
             }
         },
         onTlsPinConfirmed = { host, fingerprintHex ->
@@ -849,15 +871,17 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             target.incomingFileChunks.collect { chunk ->
                 val saved = fileRepo.handleIncomingChunk(chunk)
                 if (saved != null) {
-                    Toast.makeText(appContext, "Received ${saved.name}", Toast.LENGTH_SHORT).show()
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(appContext, "Received ${saved.name}", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             target.audioFrames.collect { frame ->
                 if (target === _activeClient.value && settings.value.audioReceiverEnabled) {
                     audioPlayer.writePcmFrame(frame)
@@ -1261,6 +1285,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun connectHost(host: DiscoveredHost, pin: String = "", openCanvas: Boolean = true) {
+        didAutoUsbConnect = true
         val current = settings.value
         val existingTrusted = trustedHosts.value.firstOrNull {
             it.id == host.id || (it.ipAddress == host.ipAddress && it.videoPort == host.videoPort)
@@ -1276,10 +1301,6 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         _activeClient.value = targetClient
         _activeHostId.value = resolvedHost.id
         _activeHosts.value = _activeHosts.value + (resolvedHost.id to resolvedHost)
-
-        if (current.audioReceiverEnabled) {
-            audioPlayer.start(current.audioVolume)
-        }
 
         targetClient.connect(
             host = resolvedHost,
@@ -1322,6 +1343,12 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         _remoteFsPath.value = "/"
     }
 
+    fun retryActiveHost() {
+        val activeId = _activeHostId.value ?: return
+        val host = _activeHosts.value[activeId] ?: return
+        connectHost(host, openCanvas = true)
+    }
+
     fun disconnectHost(hostId: String) {
         val removed = sessionClients.remove(hostId)
         removed?.disconnect()
@@ -1333,7 +1360,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 _activeClient.value = sessionClients[next]!!
             } else {
                 _isCanvasOpen.value = false
-                audioPlayer.stop()
+                viewModelScope.launch(Dispatchers.IO) { audioPlayer.stop() }
                 DarkDeskConnectionService.stop(appContext)
                 DarkDeskMediaService.stop(appContext)
             }
@@ -1372,7 +1399,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun closeCanvasAndDisconnect() {
         _isCanvasOpen.value = false
-        audioPlayer.stop()
+        viewModelScope.launch(Dispatchers.IO) { audioPlayer.stop() }
         val activeId = _activeHostId.value
         if (activeId != null) {
             disconnectHost(activeId)

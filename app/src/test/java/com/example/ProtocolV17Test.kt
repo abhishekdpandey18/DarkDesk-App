@@ -86,9 +86,9 @@ class ProtocolV17Test {
     }
 
     @Test
-    fun `runSelfTest verifies all 79 packets`() {
+    fun `runSelfTest verifies all 85 packets`() {
         val res = DarkDeskProtocol.runSelfTest()
         assertTrue(res.detail, res.passed)
-        assertEquals(79, res.packetCount)
+        assertEquals(85, res.packetCount)
     }
 }

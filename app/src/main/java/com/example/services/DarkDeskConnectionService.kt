@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.AppVersion
@@ -58,14 +59,24 @@ class DarkDeskConnectionService : Service() {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: AppVersion.APP_FULL_TITLE
         val subtitle = intent?.getStringExtra(EXTRA_SUBTITLE) ?: "Connected"
         val notification = buildNotification(title, subtitle)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val startedForeground = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        }.onFailure { e ->
+            Log.w("DarkDeskConnService", "Unable to start foreground service: ${e.message}")
+        }.getOrDefault(false)
+
+        if (!startedForeground) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_DECK_EXECUTE) {

@@ -46,6 +46,7 @@ class MediaCodecVideoDecoder(
 ) {
     private var codec: MediaCodec? = null
     private val isRunning = AtomicBoolean(false)
+    private val isStopping = AtomicBoolean(false)
     private val bufferInfo = MediaCodec.BufferInfo()
     private val startTimeNanos = System.nanoTime()
 
@@ -56,9 +57,12 @@ class MediaCodecVideoDecoder(
     var usedFallbackCodec: Boolean = false
         private set
 
+    fun isActive(): Boolean = isRunning.get() && !isStopping.get()
+
     @Synchronized
     fun start(surface: Surface): Boolean {
         stop()
+        isStopping.set(false)
         if (!surface.isValid) {
             onDecoderError?.invoke("Output surface is not valid.")
             return false
@@ -69,6 +73,7 @@ class MediaCodecVideoDecoder(
 
         var lastError: String? = null
         mimeOrder.forEachIndexed { index, candidateMime ->
+            if (isStopping.get() || !surface.isValid) return false
             val candidate = findBestDecoder(candidateMime)
             val attempt = tryStartDecoder(
                 surface = surface,
@@ -99,17 +104,34 @@ class MediaCodecVideoDecoder(
         supportsLowLatency: Boolean,
         safeWidth: Int,
         safeHeight: Int
-    ): Result<Unit> = runCatching {
-        val format = MediaFormat.createVideoFormat(targetMime, safeWidth, safeHeight).apply {
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
-            setInteger(MediaFormat.KEY_FRAME_RATE, targetFrameRate)
+    ): Result<Unit> {
+        val tunedFormat = MediaFormat.createVideoFormat(targetMime, safeWidth, safeHeight).apply {
+            runCatching { setInteger(MediaFormat.KEY_PRIORITY, 0) }
+            runCatching { setInteger(MediaFormat.KEY_FRAME_RATE, targetFrameRate) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsLowLatency) {
-                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                runCatching { setInteger(MediaFormat.KEY_LOW_LATENCY, 1) }
             }
             runCatching { setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt()) }
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
+            runCatching { setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024) }
+        }
+        val baselineFormat = MediaFormat.createVideoFormat(targetMime, safeWidth, safeHeight).apply {
+            runCatching { setInteger(MediaFormat.KEY_FRAME_RATE, targetFrameRate) }
         }
 
+        val firstTry = configureAndStart(surface, targetMime, preferredName, tunedFormat)
+        if (firstTry.isSuccess) return firstTry
+        return configureAndStart(surface, targetMime, preferredName, baselineFormat)
+    }
+
+    private fun configureAndStart(
+        surface: Surface,
+        targetMime: String,
+        preferredName: String?,
+        format: MediaFormat
+    ): Result<Unit> = runCatching {
+        if (isStopping.get() || !surface.isValid) {
+            throw IllegalStateException("Decoder surface closed before start")
+        }
         val decoder = if (preferredName != null) {
             runCatching { MediaCodec.createByCodecName(preferredName) }
                 .getOrElse { MediaCodec.createDecoderByType(targetMime) }
@@ -120,9 +142,14 @@ class MediaCodecVideoDecoder(
             activeCodecName = decoder.name
             decoder.configure(format, surface, null, 0)
             decoder.start()
+            if (isStopping.get() || !surface.isValid) {
+                runCatching { decoder.stop() }
+                runCatching { decoder.release() }
+                throw IllegalStateException("Decoder stopped during startup")
+            }
             codec = decoder
             isRunning.set(true)
-            Log.d(TAG, "Started $activeCodecName ($targetMime ${safeWidth}x${safeHeight})")
+            Log.d(TAG, "Started $activeCodecName ($targetMime)")
         } catch (e: Exception) {
             runCatching { decoder.release() }
             throw e
@@ -131,7 +158,7 @@ class MediaCodecVideoDecoder(
 
     @Synchronized
     fun decodeFrame(nalBytes: ByteArray) {
-        if (!isRunning.get() || nalBytes.isEmpty()) return
+        if (!isRunning.get() || isStopping.get() || nalBytes.isEmpty()) return
         val decoder = codec ?: return
         try {
             val inputIndex = decoder.dequeueInputBuffer(INPUT_TIMEOUT_US)
@@ -146,7 +173,7 @@ class MediaCodecVideoDecoder(
                     decoder.queueInputBuffer(inputIndex, 0, nalBytes.size, ptsUs, 0)
                 }
             }
-            while (true) {
+            while (!isStopping.get()) {
                 val outputIndex = decoder.dequeueOutputBuffer(bufferInfo, OUTPUT_TIMEOUT_US)
                 if (outputIndex >= 0) {
                     decoder.releaseOutputBuffer(outputIndex, true)
@@ -156,17 +183,25 @@ class MediaCodecVideoDecoder(
             }
         } catch (e: MediaCodec.CodecException) {
             Log.w(TAG, "MediaCodec error (recoverable=${e.isRecoverable}): ${e.diagnosticInfo}")
-            if (!e.isRecoverable) {
+            if (!e.isRecoverable && !isStopping.get()) {
                 onDecoderError?.invoke("Decoder error: ${e.message}")
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Decoder frame error: ${e.message}")
-            onDecoderError?.invoke("Decoder error: ${e.message}")
+            if (!isStopping.get()) {
+                Log.w(TAG, "Decoder frame error: ${e.message}")
+                onDecoderError?.invoke("Decoder error: ${e.message}")
+            }
         }
+    }
+
+    fun requestStop() {
+        isStopping.set(true)
+        isRunning.set(false)
     }
 
     @Synchronized
     fun stop() {
+        isStopping.set(true)
         isRunning.set(false)
         val decoder = codec
         codec = null
@@ -178,7 +213,7 @@ class MediaCodecVideoDecoder(
 
     companion object {
         private const val TAG = "DarkDeskDecoder"
-        private const val INPUT_TIMEOUT_US = 6_000L
+        private const val INPUT_TIMEOUT_US = 0L
         private const val OUTPUT_TIMEOUT_US = 0L
 
         /**

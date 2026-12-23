@@ -8,6 +8,10 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+base {
+  archivesName.set(libs.versions.darkdeskAppArchive.get())
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
@@ -16,8 +20,8 @@ android {
     applicationId = "com.aistudio.darkdesk.qxvzrt"
     minSdk = 24
     targetSdk = 37
-    versionCode = 20
-    versionName = "2.0.0"
+    versionCode = libs.versions.darkdeskVersionCode.get().toInt()
+    versionName = libs.versions.darkdeskVersionName.get()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -64,7 +68,18 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.jvmArgs(
+          "--add-opens=java.base/java.net=ALL-UNNAMED",
+          "--add-opens=java.base/java.lang=ALL-UNNAMED",
+          "--add-opens=java.base/sun.security.x509=ALL-UNNAMED"
+        )
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

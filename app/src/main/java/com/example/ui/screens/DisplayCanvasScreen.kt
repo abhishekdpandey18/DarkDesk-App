@@ -202,6 +202,10 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
             launch(Dispatchers.Default) {
                 val ring = viewModel.videoRingBuffer
                 while (isActive) {
+                    if (!decoder.isActive()) {
+                        delay(4L)
+                        continue
+                    }
                     val nal = ring.poll()
                     if (nal != null) {
                         decoder.decodeFrame(nal)
@@ -217,6 +221,13 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
         if (macroFeedback != null) {
             delay(1_400L)
             viewModel.clearMacroFeedback()
+        }
+    }
+
+    DisposableEffect(decoder) {
+        onDispose {
+            decoder.requestStop()
+            decoder.stop()
         }
     }
 
@@ -245,7 +256,6 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
                 }
             }
             controller?.show(WindowInsetsCompat.Type.systemBars())
-            decoder.stop()
         }
     }
 
@@ -261,9 +271,13 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
     }
 
     val accentColor = DarkDeskThemeTokens.colors.accent
+    val connectingState = connectionState as? ConnectionState.Connecting
+    val errorState = connectionState as? ConnectionState.Error
     val transportLabel = when (val s = connectionState) {
         is ConnectionState.Connected -> if (s.isTlsActive) "TLS-Pinned" else s.host.connectionMode.label.uppercase()
         is ConnectionState.Reconnecting -> s.target.connectionMode.label.uppercase()
+        is ConnectionState.Connecting -> "CONNECTING"
+        is ConnectionState.Error -> "ERROR"
         is ConnectionState.LocalTestMode -> "LOCAL TEST"
         else -> "STANDBY"
     }
@@ -319,10 +333,15 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
                         holder.addCallback(object : SurfaceHolder.Callback {
                             override fun surfaceCreated(holder: SurfaceHolder) {
                                 decoderError = null
-                                decoder.start(holder.surface)
+                                coroutineScope.launch(Dispatchers.Default) {
+                                    decoder.start(holder.surface)
+                                }
                             }
                             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-                            override fun surfaceDestroyed(holder: SurfaceHolder) { decoder.stop() }
+                            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                decoder.requestStop()
+                                decoder.stop()
+                            }
                         })
                     }
                 }
@@ -334,6 +353,7 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInteropFilter { event ->
+                    if (event.pointerCount <= 0) return@pointerInteropFilter false
                     val w = canvasSize.width.toFloat().coerceAtLeast(1f)
                     val h = canvasSize.height.toFloat().coerceAtLeast(1f)
                     val toolType = event.getToolType(0)
@@ -459,8 +479,24 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
             )
         }
 
-        // 4. Translucent 15s Reconnecting Pill over frozen last frame
-        if (reconnectingState != null && !blackoutMode) {
+        // 4. Translucent Connecting / Reconnecting / Error overlays
+        if (connectingState != null && !blackoutMode) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = DarkDeskThemeTokens.colors.bgSurfaceElevated.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset { IntOffset(burnInShiftX, burnInShiftY) }
+            ) {
+                Text(
+                    text = "Connecting · ${connectingState.target.name}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = DarkDeskThemeTokens.colors.textPrimary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
+        } else if (reconnectingState != null && !blackoutMode) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = DarkDeskThemeTokens.colors.bgSurfaceElevated.copy(alpha = 0.92f),
@@ -475,6 +511,43 @@ fun DisplayCanvasScreen(viewModel: DarkDeskViewModel) {
                     color = DarkDeskThemeTokens.colors.statusWarning,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                 )
+            }
+        } else if (errorState != null && !blackoutMode) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = DarkDeskThemeTokens.colors.bgSurfaceElevated.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, DarkDeskThemeTokens.colors.statusError.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 28.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Connection Failed",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = DarkDeskThemeTokens.colors.statusError
+                    )
+                    Text(
+                        text = errorState.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DarkDeskThemeTokens.colors.textPrimary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OneUiPillButton(
+                            text = "Back",
+                            variant = PillButtonVariant.SECONDARY,
+                            onClick = { viewModel.closeCanvasAndDisconnect() }
+                        )
+                        OneUiPillButton(
+                            text = "Retry",
+                            onClick = { viewModel.retryActiveHost() }
+                        )
+                    }
+                }
             }
         }
 

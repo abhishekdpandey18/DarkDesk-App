@@ -152,7 +152,14 @@ class MacroSyncRepository(
         val incoming = UnifiedMacroSerializer.decodeOne(packet.macroJson) ?: return
         val local = dataStore.unifiedMacrosFlow.first()
         val existing = local.firstOrNull { it.id == incoming.id }
-        if (existing != null && existing.updatedAtMs > incoming.updatedAtMs) return
+        if (existing != null) {
+            if (existing.updatedAtMs > incoming.updatedAtMs) return
+            if (existing.updatedAtMs == incoming.updatedAtMs &&
+                canonicalTieKey(existing) >= canonicalTieKey(incoming)
+            ) {
+                return
+            }
+        }
         val updated = (local.filterNot { it.id == incoming.id } + incoming.copy(pendingHostApproval = packet.requiresHostApproval))
             .sortedBy { it.order }
         persistAndNotify(updated)
@@ -244,11 +251,17 @@ class MacroSyncRepository(
             local.forEach { merged[it.id] = it }
             remote.forEach { r ->
                 val existing = merged[r.id]
-                if (existing == null || r.updatedAtMs >= existing.updatedAtMs) {
+                if (existing == null ||
+                    r.updatedAtMs > existing.updatedAtMs ||
+                    (r.updatedAtMs == existing.updatedAtMs && canonicalTieKey(r) > canonicalTieKey(existing))
+                ) {
                     merged[r.id] = r
                 }
             }
             return merged.values.sortedBy { it.order }
         }
+
+        private fun canonicalTieKey(m: UnifiedMacro): String =
+            "${m.label}|${m.type.id}|${m.keyChord}|${m.command}|${m.scriptPath}|${m.cwd}|${m.qsSlot}|${m.order}"
     }
 }

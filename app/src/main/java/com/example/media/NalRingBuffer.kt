@@ -1,48 +1,55 @@
 package com.example.media
 
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReferenceArray
-
 /**
- * Lock-free single-producer / single-consumer ring buffer for raw Annex-B NAL video frames.
+ * Bounded single-producer / single-consumer ring buffer for raw Annex-B NAL video frames.
  * Drops the oldest frame automatically under backpressure to prioritize sub-30ms glass latency.
  */
 class NalRingBuffer(private val capacity: Int = 8) {
-    private val slots = AtomicReferenceArray<ByteArray?>(capacity)
-    private val writeIdx = AtomicInteger(0)
-    private val readIdx = AtomicInteger(0)
-    private val droppedCount = AtomicInteger(0)
+    private val lock = Any()
+    private val slots = arrayOfNulls<ByteArray>(capacity)
+    private var head: Int = 0
+    private var count: Int = 0
+    private var droppedCount: Int = 0
 
     fun offer(frame: ByteArray) {
-        val w = writeIdx.get()
-        val r = readIdx.get()
-        if (w - r >= capacity) {
-            // Advance reader to drop the oldest stale frame
-            readIdx.compareAndSet(r, r + 1)
-            droppedCount.incrementAndGet()
+        synchronized(lock) {
+            if (count == capacity) {
+                slots[head] = null
+                head = (head + 1) % capacity
+                count--
+                droppedCount++
+            }
+            val tail = (head + count) % capacity
+            slots[tail] = frame
+            count++
         }
-        slots.set(Math.floorMod(w, capacity), frame)
-        writeIdx.lazySet(w + 1)
     }
 
     fun poll(): ByteArray? {
-        val r = readIdx.get()
-        val w = writeIdx.get()
-        if (r >= w) return null
-        val idx = Math.floorMod(r, capacity)
-        val frame = slots.getAndSet(idx, null)
-        readIdx.lazySet(r + 1)
-        return frame
+        synchronized(lock) {
+            if (count == 0) return null
+            val frame = slots[head]
+            slots[head] = null
+            head = (head + 1) % capacity
+            count--
+            return frame
+        }
     }
 
-    fun drainDroppedCount(): Int = droppedCount.getAndSet(0)
+    fun drainDroppedCount(): Int {
+        synchronized(lock) {
+            val d = droppedCount
+            droppedCount = 0
+            return d
+        }
+    }
 
     fun clear() {
-        for (i in 0 until capacity) {
-            slots.set(i, null)
+        synchronized(lock) {
+            slots.fill(null)
+            head = 0
+            count = 0
+            droppedCount = 0
         }
-        readIdx.set(0)
-        writeIdx.set(0)
-        droppedCount.set(0)
     }
 }

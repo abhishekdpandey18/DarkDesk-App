@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -44,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,10 +64,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.network.DarkDeskProtocol
 import com.example.network.QrPairingPayload
 import com.example.ui.theme.DarkDeskThemeTokens
+import com.google.mlkit.vision.barcode.BarcodeScanner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Bottom-anchored CameraX + ML Kit QR pairing sheet with JSON payload paste fallback.
@@ -87,6 +95,13 @@ fun QrPairingDialog(
     var usePasteTab by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    val submittedOnce = remember { AtomicBoolean(false) }
+    val currentOnPaired by rememberUpdatedState(onPaired)
+    val deliverPaired: (QrPairingPayload) -> Unit = { payload ->
+        if (submittedOnce.compareAndSet(false, true)) {
+            currentOnPaired(payload)
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -180,13 +195,11 @@ fun QrPairingDialog(
                         if (hasCameraPermission) {
                             CameraQrPreviewBox(
                                 lifecycleOwner = lifecycleOwner,
-                                onQrDetected = { raw ->
-                                    val parsed = DarkDeskProtocol.parseQrPairingPayload(raw)
-                                    if (parsed != null) {
-                                        onPaired(parsed)
-                                    } else {
-                                        errorMsg = "Invalid QR JSON"
-                                    }
+                                onValidQr = deliverPaired,
+                                onInvalidQr = { msg -> errorMsg = msg },
+                                onCameraUnavailable = { msg ->
+                                    errorMsg = msg
+                                    usePasteTab = true
                                 }
                             )
                         } else {
@@ -249,7 +262,7 @@ fun QrPairingDialog(
                             onClick = {
                                 val parsed = DarkDeskProtocol.parseQrPairingPayload(pasteText)
                                 if (parsed != null) {
-                                    onPaired(parsed)
+                                    deliverPaired(parsed)
                                 } else {
                                     errorMsg = "Invalid JSON"
                                 }
@@ -277,66 +290,167 @@ fun QrPairingDialog(
 @Composable
 private fun CameraQrPreviewBox(
     lifecycleOwner: androidx.lifecycle.LifecycleOwner,
-    onQrDetected: (String) -> Unit
+    onValidQr: (QrPairingPayload) -> Unit,
+    onInvalidQr: (String) -> Unit,
+    onCameraUnavailable: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val previewView = remember { PreviewView(context) }
-    val scanner = remember { BarcodeScanning.getClient() }
+    val currentOnValidQr by rememberUpdatedState(onValidQr)
+    val currentOnInvalidQr by rememberUpdatedState(onInvalidQr)
+    val currentOnCameraUnavailable by rememberUpdatedState(onCameraUnavailable)
+    val previewView = remember {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+    val scanner: BarcodeScanner? = remember {
+        runCatching {
+            val opts = BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build()
+            BarcodeScanning.getClient(opts)
+        }.getOrNull()
+    }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val handledOnce = remember { AtomicBoolean(false) }
+    val isDisposed = remember { AtomicBoolean(false) }
+    val safeAnalysisExecutor = remember {
+        Executor { task ->
+            if (!isDisposed.get() && !analysisExecutor.isShutdown) {
+                runCatching { analysisExecutor.execute(task) }
+            }
+        }
+    }
+    val scannerClosed = remember { AtomicBoolean(false) }
+    val inFlightScans = remember { AtomicInteger(0) }
+    val lastInvalidAtMs = remember { AtomicLong(0L) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var boundAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
     var torchOn by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    LaunchedEffect(scanner) {
+        if (scanner == null) {
+            currentOnCameraUnavailable("QR scanner unavailable")
+        }
+    }
+
+    fun closeScannerIfIdle() {
+        val activeScanner = scanner ?: return
+        if (isDisposed.get() && inFlightScans.get() == 0 && scannerClosed.compareAndSet(false, true)) {
+            runCatching { activeScanner.close() }
+        }
+    }
+
+    DisposableEffect(scanner, lifecycleOwner) {
+        if (scanner == null) {
+            return@DisposableEffect onDispose {
+                isDisposed.set(true)
+                runCatching { analysisExecutor.shutdown() }
+            }
+        }
         val providerFuture = ProcessCameraProvider.getInstance(context)
         val mainExecutor = ContextCompat.getMainExecutor(context)
 
         providerFuture.addListener({
+            if (isDisposed.get()) return@addListener
             runCatching {
                 val cameraProvider = providerFuture.get()
+                if (isDisposed.get()) return@runCatching
+                boundProvider = cameraProvider
+
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
-                    .also { imgAnalysis ->
-                        imgAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                            val mediaImage = imageProxy.image
-                            if (mediaImage == null || handledOnce.get()) {
-                                imageProxy.close()
-                                return@setAnalyzer
-                            }
-                            val inputImage = InputImage.fromMediaImage(
-                                mediaImage,
-                                imageProxy.imageInfo.rotationDegrees
-                            )
-                            scanner.process(inputImage)
-                                .addOnSuccessListener { barcodes ->
-                                    val rawValue = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-                                    if (rawValue != null && handledOnce.compareAndSet(false, true)) {
-                                        onQrDetected(rawValue)
+                boundAnalysis = analysis
+
+                analysis.setAnalyzer(safeAnalysisExecutor) { imageProxy ->
+                    val mediaImage = imageProxy.image
+                    if (mediaImage == null || isDisposed.get() || handledOnce.get()) {
+                        runCatching { imageProxy.close() }
+                        return@setAnalyzer
+                    }
+                    val inputImage = try {
+                        InputImage.fromMediaImage(
+                            mediaImage,
+                            imageProxy.imageInfo.rotationDegrees
+                        )
+                    } catch (_: Throwable) {
+                        runCatching { imageProxy.close() }
+                        return@setAnalyzer
+                    }
+                    if (isDisposed.get()) {
+                        runCatching { imageProxy.close() }
+                        return@setAnalyzer
+                    }
+                    inFlightScans.incrementAndGet()
+                    try {
+                        scanner.process(inputImage)
+                            .addOnSuccessListener(mainExecutor) { barcodes ->
+                                if (isDisposed.get() || handledOnce.get()) return@addOnSuccessListener
+                                val rawValue = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                                    ?: return@addOnSuccessListener
+                                val parsed = DarkDeskProtocol.parseQrPairingPayload(rawValue)
+                                if (parsed != null) {
+                                    if (handledOnce.compareAndSet(false, true)) {
+                                        isDisposed.set(true)
+                                        runCatching { analysis.clearAnalyzer() }
+                                        runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+                                        runCatching { cameraProvider.unbindAll() }
+                                        mainExecutor.execute { currentOnValidQr(parsed) }
+                                    }
+                                } else {
+                                    val now = SystemClock.elapsedRealtime()
+                                    val prev = lastInvalidAtMs.get()
+                                    if (now - prev >= 1_200L && lastInvalidAtMs.compareAndSet(prev, now)) {
+                                        currentOnInvalidQr("Invalid QR JSON")
                                     }
                                 }
-                                .addOnCompleteListener { imageProxy.close() }
-                        }
+                            }
+                            .addOnCompleteListener(mainExecutor) {
+                                runCatching { imageProxy.close() }
+                                inFlightScans.decrementAndGet()
+                                closeScannerIfIdle()
+                            }
+                    } catch (_: Throwable) {
+                        runCatching { imageProxy.close() }
+                        inFlightScans.decrementAndGet()
+                        closeScannerIfIdle()
                     }
+                }
 
                 cameraProvider.unbindAll()
+                val selector = if (cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                } else {
+                    CameraSelector.DEFAULT_FRONT_CAMERA
+                }
                 boundCamera = cameraProvider.bindToLifecycle(
                     lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    selector,
                     preview,
                     analysis
                 )
+            }.onFailure {
+                if (!isDisposed.get()) {
+                    currentOnCameraUnavailable("Camera unavailable")
+                }
             }
         }, mainExecutor)
 
         onDispose {
+            isDisposed.set(true)
+            runCatching { boundAnalysis?.clearAnalyzer() }
             runCatching { boundCamera?.cameraControl?.enableTorch(false) }
-            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
-            scanner.close()
-            analysisExecutor.shutdown()
+            runCatching { boundProvider?.unbindAll() }
+            boundCamera = null
+            boundAnalysis = null
+            boundProvider = null
+            closeScannerIfIdle()
+            runCatching { analysisExecutor.shutdown() }
         }
     }
 

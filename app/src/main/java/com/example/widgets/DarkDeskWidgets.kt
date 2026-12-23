@@ -23,11 +23,13 @@ object DarkDeskWidgetUpdater {
             .putInt("ram", ramPercent ?: -1)
             .putInt("bat", batteryPercent ?: -1)
             .apply()
-        val mgr = AppWidgetManager.getInstance(context)
-        val largeIds = mgr.getAppWidgetIds(ComponentName(context, DarkDeskWidgetProvider::class.java))
-        if (largeIds.isNotEmpty()) DarkDeskWidgetProvider.updateAll(context, mgr, largeIds)
-        val smallIds = mgr.getAppWidgetIds(ComponentName(context, DarkDeskWidgetCompactProvider::class.java))
-        if (smallIds.isNotEmpty()) DarkDeskWidgetCompactProvider.updateAll(context, mgr, smallIds)
+        runCatching {
+            val mgr = AppWidgetManager.getInstance(context) ?: return
+            val largeIds = mgr.getAppWidgetIds(ComponentName(context, DarkDeskWidgetProvider::class.java))
+            if (largeIds.isNotEmpty()) DarkDeskWidgetProvider.updateAll(context, mgr, largeIds)
+            val smallIds = mgr.getAppWidgetIds(ComponentName(context, DarkDeskWidgetCompactProvider::class.java))
+            if (smallIds.isNotEmpty()) DarkDeskWidgetCompactProvider.updateAll(context, mgr, smallIds)
+        }
     }
 
     fun readSummary(context: Context): Triple<String, String, String> {

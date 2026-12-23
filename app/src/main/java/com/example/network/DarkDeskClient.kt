@@ -4,11 +4,14 @@ import android.util.Log
 import com.example.core.perf.ReconnectBackoff
 import com.example.media.NalRingBuffer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +43,8 @@ import kotlin.math.abs
 class DarkDeskClient(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onVerifyTlsCert: ((host: DiscoveredHost, fingerprintHex: String, sixDigitCode: String) -> Boolean)? = null,
-    private val onTlsPinConfirmed: ((host: DiscoveredHost, fingerprintHex: String) -> Unit)? = null
+    private val onTlsPinConfirmed: ((host: DiscoveredHost, fingerprintHex: String) -> Unit)? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     val videoRingBuffer = NalRingBuffer(capacity = 8)
 
@@ -154,7 +158,11 @@ class DarkDeskClient(
     private var controlOutput: BufferedOutputStream? = null
     private val controlWriteMutex = Mutex()
 
+    @Volatile
     private var activeSessionJob: Job? = null
+    @Volatile
+    private var cleanupJob: Job? = null
+    @Volatile
     private var userRequestedDisconnect = false
 
     private val framesInWindow = AtomicInteger(0)
@@ -175,10 +183,16 @@ class DarkDeskClient(
         localDeviceName: String = "Android"
     ) {
         userRequestedDisconnect = false
-        activeSessionJob?.cancel()
-        videoRingBuffer.clear()
+        val previousJob = activeSessionJob
+        val previousCleanup = cleanupJob
+        previousJob?.cancel()
 
-        activeSessionJob = scope.launch {
+        activeSessionJob = scope.launch(ioDispatcher) {
+            previousCleanup?.join()
+            previousJob?.cancelAndJoin()
+            closeSockets()
+            videoRingBuffer.clear()
+
             var hadActiveConnection = false
             var reconnectDeadlineMs = 0L
             val reconnectBackoff = ReconnectBackoff(
@@ -243,10 +257,16 @@ class DarkDeskClient(
 
     fun disconnect() {
         userRequestedDisconnect = true
-        activeSessionJob?.cancel()
+        val previousJob = activeSessionJob
+        val previousCleanup = cleanupJob
+        previousJob?.cancel()
         activeSessionJob = null
         videoRingBuffer.clear()
-        scope.launch { closeSockets() }
+        cleanupJob = scope.launch(ioDispatcher) {
+            previousCleanup?.join()
+            previousJob?.cancelAndJoin()
+            closeSockets()
+        }
         _connectionState.value = ConnectionState.Disconnected
         _isTlsActive.value = false
         _handshakeInfo.value = null
@@ -255,10 +275,16 @@ class DarkDeskClient(
 
     fun enterLocalTestMode(codecLabel: String = "LOCAL") {
         userRequestedDisconnect = true
-        activeSessionJob?.cancel()
+        val previousJob = activeSessionJob
+        val previousCleanup = cleanupJob
+        previousJob?.cancel()
         activeSessionJob = null
         videoRingBuffer.clear()
-        scope.launch { closeSockets() }
+        cleanupJob = scope.launch(ioDispatcher) {
+            previousCleanup?.join()
+            previousJob?.cancelAndJoin()
+            closeSockets()
+        }
         _isTlsActive.value = false
         _connectionState.value = ConnectionState.LocalTestMode
         _telemetry.value = TelemetrySnapshot(
@@ -283,7 +309,7 @@ class DarkDeskClient(
         enqueueControl(ControlPacket.Key(keycode, modifiers, isDown))
 
     fun sendKeyCombo(keycode: Int, modifiers: Byte) {
-        scope.launch {
+        scope.launch(ioDispatcher) {
             sendControlImmediate(ControlPacket.Key(keycode, modifiers, isDown = true))
             delay(18L)
             sendControlImmediate(ControlPacket.Key(keycode, modifiers, isDown = false))
@@ -372,7 +398,7 @@ class DarkDeskClient(
     }
 
     suspend fun measureTcpLatencyMs(ip: String, port: Int, timeoutMs: Int = 350): Int? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val start = System.nanoTime()
             runCatching {
                 Socket().use { s ->
@@ -388,13 +414,16 @@ class DarkDeskClient(
         baseBitrateMbps: Int,
         audioEnabled: Boolean,
         preferTls: Boolean
-    ): Boolean {
-        return try {
+    ): Boolean = withContext(ioDispatcher) {
+        var cSocket: Socket? = null
+        var vSocket: Socket? = null
+        var aSocket: Socket? = null
+        try {
             var tlsActive = false
             var peerPinHex = host.sha256Pin
             var rejectedByUser = false
 
-            val cSocket: Socket = if (preferTls && host.tlsSupported) {
+            val openedControl: Socket = if (preferTls && host.tlsSupported) {
                 try {
                     val (ssl, fp) = TlsManager.connectTlsSocket(
                         host = host.ipAddress,
@@ -415,10 +444,10 @@ class DarkDeskClient(
                     ssl
                 } catch (e: Exception) {
                     if (rejectedByUser) {
-                        Log.w(TAG, "TLS pairing rejected by user for ${host.ipAddress}")
-                        return false
+                        safeLogW("TLS pairing rejected by user for ${host.ipAddress}")
+                        return@withContext false
                     }
-                    Log.w(TAG, "TLS unavailable for ${host.ipAddress}, falling back to plaintext: ${e.message}")
+                    safeLogW("TLS unavailable for ${host.ipAddress}, falling back to plaintext: ${e.message}")
                     Socket().apply {
                         tcpNoDelay = true
                         connect(InetSocketAddress(host.ipAddress, host.controlPort), 2_800)
@@ -430,14 +459,16 @@ class DarkDeskClient(
                     connect(InetSocketAddress(host.ipAddress, host.controlPort), 2_800)
                 }
             }
+            cSocket = openedControl
 
-            val vSocket: Socket = if (tlsActive) {
+            val openedVideo: Socket = if (tlsActive) {
                 runCatching {
                     TlsManager.connectTlsSocket(
                         host = host.ipAddress,
                         port = host.videoPort,
                         expectedFingerprint = peerPinHex,
                         connectTimeoutMs = 2_800,
+                        handshakeTimeoutMs = 1_500,
                         onVerifyUnknownCert = { fp, _ -> peerPinHex.isBlank() || fp.equals(peerPinHex, ignoreCase = true) }
                     ).first.apply { receiveBufferSize = 512 * 1024 }
                 }.getOrElse {
@@ -454,8 +485,9 @@ class DarkDeskClient(
                     connect(InetSocketAddress(host.ipAddress, host.videoPort), 2_800)
                 }
             }
+            vSocket = openedVideo
 
-            val aSocket = if (audioEnabled) {
+            aSocket = if (audioEnabled) {
                 runCatching {
                     Socket().apply {
                         tcpNoDelay = true
@@ -499,9 +531,16 @@ class DarkDeskClient(
             )
             true
         } catch (ce: CancellationException) {
+            runCatching { aSocket?.close() }
+            runCatching { vSocket?.close() }
+            runCatching { cSocket?.close() }
+            closeSockets()
             throw ce
         } catch (e: Exception) {
-            Log.w(TAG, "Socket connect failed for ${host.ipAddress}: ${e.message}")
+            safeLogW("Socket connect failed for ${host.ipAddress}: ${e.message}")
+            runCatching { aSocket?.close() }
+            runCatching { vSocket?.close() }
+            runCatching { cSocket?.close() }
             closeSockets()
             false
         }
@@ -515,12 +554,12 @@ class DarkDeskClient(
         audioEnabled: Boolean,
         enabledPlugins: List<String>,
         localDeviceName: String
-    ) {
-        val vSocket = videoSocket ?: return
-        val cSocket = controlSocket ?: return
+    ) = coroutineScope {
+        val vSocket = videoSocket ?: return@coroutineScope
+        val cSocket = controlSocket ?: return@coroutineScope
         var currentTargetMbps = baseBitrateMbps
 
-        val videoJob = scope.launch(Dispatchers.IO) {
+        val videoJob = launch(ioDispatcher) {
             try {
                 val input = DataInputStream(BufferedInputStream(vSocket.getInputStream(), 64 * 1024))
                 while (isActive) {
@@ -532,15 +571,20 @@ class DarkDeskClient(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                Log.w(TAG, "Video loop ended: ${e.message}")
+                safeLogW("Video loop ended: ${e.message}")
             }
         }
 
-        val controlReadJob = scope.launch(Dispatchers.IO) {
+        val controlReadJob = launch(ioDispatcher) {
             try {
                 val input = DataInputStream(BufferedInputStream(cSocket.getInputStream()))
                 while (isActive) {
-                    val packet = DarkDeskProtocol.readControlPacket(input) ?: break
+                    val packet = try {
+                        DarkDeskProtocol.readControlPacket(input) ?: break
+                    } catch (iae: IllegalArgumentException) {
+                        safeLogW("Skipping unsupported/malformed control packet: ${iae.message}")
+                        continue
+                    }
                     when (packet) {
                         is ControlPacket.PingPong -> {
                             val rtt = ((System.nanoTime() - packet.timestampNanos) / 1_000_000L)
@@ -581,13 +625,13 @@ class DarkDeskClient(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                Log.w(TAG, "Control loop ended: ${e.message}")
+                safeLogW("Control loop ended: ${e.message}")
             }
         }
 
         val audioJob = if (audioEnabled && audioSocket != null) {
             val aSocket = audioSocket!!
-            scope.launch(Dispatchers.IO) {
+            launch(ioDispatcher) {
                 try {
                     val input = DataInputStream(BufferedInputStream(aSocket.getInputStream(), 32 * 1024))
                     while (isActive) {
@@ -597,13 +641,13 @@ class DarkDeskClient(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (e: Exception) {
-                    Log.w(TAG, "Audio loop ended: ${e.message}")
+                    safeLogW("Audio loop ended: ${e.message}")
                 }
             }
         } else null
 
         // Send v1.6 handshake request with local TLS identity fingerprint & enabled plugins
-        scope.launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             val id = TlsManager.ensureIdentity()
             sendControlImmediate(
                 ControlPacket.Handshake(
@@ -618,7 +662,7 @@ class DarkDeskClient(
             )
         }
 
-        val pingAndAbrJob = scope.launch(Dispatchers.IO) {
+        val pingAndAbrJob = launch(ioDispatcher) {
             while (isActive) {
                 sendControlImmediate(ControlPacket.PingPong(System.nanoTime()))
                 sendControlImmediate(ControlPacket.Heartbeat(System.currentTimeMillis()))
@@ -678,12 +722,12 @@ class DarkDeskClient(
 
     private fun enqueueControl(packet: ControlPacket) {
         if (controlOutput == null) return
-        scope.launch { sendControlImmediate(packet) }
+        scope.launch(ioDispatcher) { sendControlImmediate(packet) }
     }
 
-    private suspend fun sendControlImmediate(packet: ControlPacket): Boolean {
-        val output = controlOutput ?: return false
-        return runCatching {
+    private suspend fun sendControlImmediate(packet: ControlPacket): Boolean = withContext(ioDispatcher) {
+        val output = controlOutput ?: return@withContext false
+        runCatching {
             val encoded = DarkDeskProtocol.encodeControlPacket(packet)
             controlWriteMutex.withLock {
                 output.write(encoded)
@@ -693,7 +737,7 @@ class DarkDeskClient(
         }.getOrDefault(false)
     }
 
-    private suspend fun closeSockets() {
+    private suspend fun closeSockets() = withContext(ioDispatcher) {
         controlWriteMutex.withLock {
             runCatching { controlOutput?.close() }
             controlOutput = null
@@ -704,6 +748,10 @@ class DarkDeskClient(
         controlSocket = null
         runCatching { videoSocket?.close() }
         videoSocket = null
+    }
+
+    private fun safeLogW(msg: String) {
+        runCatching { Log.w(TAG, msg) }
     }
 
     companion object {
