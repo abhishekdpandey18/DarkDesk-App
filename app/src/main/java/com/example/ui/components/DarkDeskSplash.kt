@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material3.Icon
@@ -55,7 +58,7 @@ fun DarkDeskSplashOverlay(visible: Boolean) {
                     modifier = Modifier
                         .size(72.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(DarkDeskThemeTokens.colors.accentSoft),
+                        .background(DarkDeskThemeTokens.colors.accent.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -69,10 +72,24 @@ fun DarkDeskSplashOverlay(visible: Boolean) {
                 Text(
                     text = AppVersion.APP_NAME,
                     style = MaterialTheme.typography.displayLarge,
-                    color = DarkDeskThemeTokens.colors.textPrimary
+                    color = Color.White
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                VersionPill(text = AppVersion.APP_VERSION)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = DarkDeskThemeTokens.colors.accent.copy(alpha = 0.16f),
+                    border = BorderStroke(
+                        1.dp,
+                        DarkDeskThemeTokens.colors.accent.copy(alpha = 0.42f)
+                    )
+                ) {
+                    Text(
+                        text = AppVersion.APP_VERSION,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DarkDeskThemeTokens.colors.accent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
     }

@@ -1,15 +1,15 @@
 package com.example
 
 /**
- * Single source of truth for mandatory DarkDesk v1.7.2 in-product version branding
- * and Protocol v1.7 constants.
+ * Single source of truth for mandatory DarkDesk v2.0 in-product version branding
+ * and Protocol v1.9 constants.
  */
 object AppVersion {
     const val APP_NAME = "DarkDesk"
-    const val APP_VERSION = "v1.7.2"
+    const val APP_VERSION = "v2.0"
     const val APP_FULL_TITLE = "$APP_NAME $APP_VERSION"
-    const val CLIENT_VERSION_NUMBER = "1.7.2"
-    const val PROTOCOL_VERSION = "1.7"
+    const val CLIENT_VERSION_NUMBER = "2.0.0"
+    const val PROTOCOL_VERSION = "1.9"
 
     // Protocol v1.7 ports
     const val VIDEO_PORT = 5900

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.darkdesk.qxvzrt"
     minSdk = 24
     targetSdk = 37
-    versionCode = 7
-    versionName = "1.7.2"
+    versionCode = 20
+    versionName = "2.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -86,22 +86,27 @@ fun DarkDeskTheme(
     val isLight = themeMode == ThemeMode.LIGHT
     val customColor = parseHexColorOrNull(customAccentHex)
     val accentPrimary = customColor ?: accentPreset.primary
+    val accentContent = if (isLight) {
+        if (customColor != null) computeAccessibleAccentForLight(customColor) else accentPreset.onLightContent
+    } else {
+        accentPrimary
+    }
     val onAccent = if (customColor != null) computeOnAccent(customColor) else accentPreset.onAccent
     val accentPressed = if (customColor != null) customColor.copy(alpha = 0.82f) else accentPreset.pressed
-    val accentSoft = accentPrimary.copy(alpha = if (isLight) 0.14f else 0.14f)
-    val accentBorder = accentPrimary.copy(alpha = if (isLight) 0.36f else 0.30f)
+    val accentSoft = if (isLight) accentContent.copy(alpha = 0.12f) else accentPrimary.copy(alpha = 0.14f)
+    val accentBorder = if (isLight) accentContent.copy(alpha = 0.34f) else accentPrimary.copy(alpha = 0.30f)
 
     val colorScheme = if (isLight) {
         lightColorScheme(
-            primary = accentPrimary,
-            onPrimary = onAccent,
+            primary = accentContent,
+            onPrimary = Color.White,
             primaryContainer = accentSoft,
-            onPrimaryContainer = if (customColor != null) accentPrimary else Color(0xFF006B78),
+            onPrimaryContainer = accentContent,
             secondary = LightBgSurfaceInteractive,
             onSecondary = LightTextPrimary,
             secondaryContainer = LightBgSurfaceElevated,
             onSecondaryContainer = LightTextPrimary,
-            tertiary = Color(0xFF00A854),
+            tertiary = Color(0xFF007A3D),
             onTertiary = Color.White,
             background = LightBgCanvas,
             onBackground = LightTextPrimary,
@@ -116,7 +121,7 @@ fun DarkDeskTheme(
             surfaceContainerHighest = LightBgSurfaceInteractive,
             outline = LightBorderDivider,
             outlineVariant = LightBorderDivider,
-            error = Color(0xFFD92D20),
+            error = Color(0xFFC0261C),
             onError = Color.White,
             errorContainer = LightStatusErrorContainer,
             onErrorContainer = Color(0xFF7A271A)
@@ -168,14 +173,15 @@ fun DarkDeskTheme(
             textSecondary = LightTextSecondary,
             textTertiary = LightTextTertiary,
             accent = accentPrimary,
+            accentContent = accentContent,
             accentPressed = accentPressed,
             accentSoft = accentSoft,
             accentBorder = accentBorder,
             textOnAccent = onAccent,
-            statusSuccess = Color(0xFF00A854),
-            statusSearching = PresetBluePressed,
-            statusWarning = Color(0xFFC47F00),
-            statusError = Color(0xFFD92D20),
+            statusSuccess = Color(0xFF007A3D),
+            statusSearching = Color(0xFF1659B8),
+            statusWarning = Color(0xFF9A5B00),
+            statusError = Color(0xFFC0261C),
             statusErrorContainer = LightStatusErrorContainer,
             accentPreset = accentPreset
         )
@@ -183,6 +189,7 @@ fun DarkDeskTheme(
         DarkDeskExtendedColors(
             isLight = false,
             accent = accentPrimary,
+            accentContent = accentContent,
             accentPressed = accentPressed,
             accentSoft = accentSoft,
             accentBorder = accentBorder,

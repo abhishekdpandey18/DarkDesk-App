@@ -50,7 +50,7 @@ fun OneUiSettingRow(
     subtitle: String? = null,
     useMonospaceSubtitle: Boolean = false,
     leadingIcon: ImageVector? = null,
-    leadingIconTint: Color = DarkDeskThemeTokens.colors.accent,
+    leadingIconTint: Color = DarkDeskThemeTokens.colors.accentContent,
     leadingContainerColor: Color = DarkDeskThemeTokens.colors.accentSoft,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,

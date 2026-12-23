@@ -16,10 +16,10 @@ import java.io.DataInputStream
 class ExampleUnitTest {
 
     @Test
-    fun `protocol v17 self test passes all 74 packet types`() {
+    fun `protocol v19 self test passes all 79 packet types`() {
         val result = DarkDeskProtocol.runSelfTest()
         assertTrue(result.detail, result.passed)
-        assertEquals(74, result.packetCount)
+        assertEquals(79, result.packetCount)
     }
 
     @Test

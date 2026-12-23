@@ -167,6 +167,100 @@
                 android:resource="@xml/darkdesk_widget_compact_info" />
         </receiver>
 
+        <!-- Translucent Quick Settings Floating Deck Overlay (v1.9) -->
+        <activity
+            android:name=".services.TransparentOverlayActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.DarkDesk.Overlay" />
+
+        <!-- Quick Settings TileService Slots 1..4 (v1.9) -->
+        <service
+            android:name=".services.DarkDeskQsTile1"
+            android:exported="true"
+            android:icon="@drawable/ic_darkdesk_notification"
+            android:label="@string/qs_tile_1_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".services.DarkDeskQsTile2"
+            android:exported="true"
+            android:icon="@drawable/ic_darkdesk_notification"
+            android:label="@string/qs_tile_2_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".services.DarkDeskQsTile3"
+            android:exported="true"
+            android:icon="@drawable/ic_darkdesk_notification"
+            android:label="@string/qs_tile_3_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".services.DarkDeskQsTile4"
+            android:exported="true"
+            android:icon="@drawable/ic_darkdesk_notification"
+            android:label="@string/qs_tile_4_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".services.DarkDeskQuickPickerTile"
+            android:exported="true"
+            android:icon="@drawable/ic_darkdesk_notification"
+            android:label="@string/qs_tile_deck_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- v2.0 Notification Shade Control Deck Action Receiver -->
+        <receiver
+            android:name=".services.NotificationDeckActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.darkdesk.NOTIF_DECK_ACTION" />
+                <action android:name="com.darkdesk.NOTIF_DECK_TOGGLE_LOCK" />
+                <action android:name="com.darkdesk.NOTIF_DECK_REFRESH" />
+                <action android:name="com.darkdesk.NOTIF_DECK_CYCLE_HOST" />
+            </intent-filter>
+        </receiver>
+
+        <!-- v2.0 Screen Lock / Unlock Visibility Receiver -->
+        <receiver
+            android:name=".services.ScreenLockStateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.USER_PRESENT" />
+                <action android:name="android.intent.action.SCREEN_OFF" />
+                <action android:name="android.intent.action.SCREEN_ON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- v2.0 Translucent Biometric / Confirmation Trampoline Activity -->
+        <activity
+            android:name=".services.NotificationActionConfirmActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.DarkDesk.Overlay" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

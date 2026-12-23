@@ -35,7 +35,7 @@ fun VersionPill(
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = if (accentTinted) DarkDeskThemeTokens.colors.accent
+            color = if (accentTinted) DarkDeskThemeTokens.colors.accentContent
             else DarkDeskThemeTokens.colors.textSecondary,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )

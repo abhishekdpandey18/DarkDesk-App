@@ -62,7 +62,7 @@ fun PairingVerifyDialog(request: PairingVerificationRequest) {
                     Icon(
                         imageVector = Icons.Rounded.VerifiedUser,
                         contentDescription = "Verify TLS",
-                        tint = colors.accent,
+                        tint = colors.accentContent,
                         modifier = Modifier
                             .padding(14.dp)
                             .size(28.dp)
@@ -99,7 +99,7 @@ fun PairingVerifyDialog(request: PairingVerificationRequest) {
                                 letterSpacing = 4.sp,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = colors.accent
+                            color = colors.accentContent
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(

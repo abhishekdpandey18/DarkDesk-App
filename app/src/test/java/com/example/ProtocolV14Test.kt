@@ -187,8 +187,8 @@ class ProtocolV14Test {
     @Test
     fun `handshake negotiation gates v13 and enables v14 Companion Mode`() {
         val reqJson = DarkDeskProtocol.buildHandshakeRequestJson()
-        assertTrue(reqJson.contains(""""client_version":"1.7.2""""))
-        assertTrue(reqJson.contains(""""protocol_version":"1.7""""))
+        assertTrue(reqJson.contains(""""client_version":"2.0.0""""))
+        assertTrue(reqJson.contains(""""protocol_version":"1.9""""))
 
         val v14Resp = DarkDeskProtocol.buildHandshakeResponseJson(
             hostVersion = "1.4",
@@ -207,9 +207,9 @@ class ProtocolV14Test {
     }
 
     @Test
-    fun `protocol v17 self test verifies all 74 packet types`() {
+    fun `protocol v19 self test verifies all 79 packet types`() {
         val selfTest = DarkDeskProtocol.runSelfTest()
         assertTrue(selfTest.detail, selfTest.passed)
-        assertEquals(74, selfTest.packetCount)
+        assertEquals(79, selfTest.packetCount)
     }
 }

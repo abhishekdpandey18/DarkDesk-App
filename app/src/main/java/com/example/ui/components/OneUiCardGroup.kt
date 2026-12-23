@@ -42,11 +42,17 @@ fun OneUiCardGroup(
             )
         }
 
+        val resolvedBorder = when {
+            borderColor != Color.Transparent -> BorderStroke(borderWidth, borderColor)
+            DarkDeskThemeTokens.colors.isLight -> BorderStroke(borderWidth, DarkDeskThemeTokens.colors.borderDivider)
+            else -> null
+        }
+
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(DarkDeskThemeTokens.FocusBlockCorner),
             color = containerColor,
-            border = if (borderColor != Color.Transparent) BorderStroke(borderWidth, borderColor) else null,
+            border = resolvedBorder,
             tonalElevation = 0.dp
         ) {
             Column(

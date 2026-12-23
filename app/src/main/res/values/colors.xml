@@ -7,4 +7,15 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- v2.0 Notification Shade Control Deck (One UI Light) -->
+    <color name="notif_deck_text_primary">#FF121216</color>
+    <color name="notif_deck_text_secondary">#FF4E5260</color>
+    <color name="notif_deck_btn_bg">#FFF0F2F7</color>
+    <color name="notif_deck_btn_stroke">#FFD8DCE6</color>
+    <color name="notif_deck_pill_bg">#FFE8EBF3</color>
+    <color name="notif_deck_pill_stroke">#FFD4D8E4</color>
+    <color name="notif_deck_accent_content">#FF006B78</color>
+    <color name="notif_deck_online">#FF0E8A4F</color>
+    <color name="notif_deck_offline">#FFC62828</color>
+    <color name="notif_deck_locked">#FFB26A00</color>
 </resources>

@@ -101,7 +101,7 @@ fun PresenterModeScreen(viewModel: DarkDeskViewModel) {
                 Text(
                     text = "$mm:$ss",
                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                    color = colors.accent,
+                    color = colors.accentContent,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             }
@@ -122,7 +122,7 @@ fun PresenterModeScreen(viewModel: DarkDeskViewModel) {
         Surface(
             shape = RoundedCornerShape(DarkDeskThemeTokens.FocusBlockCorner),
             color = if (laserActive) colors.accentSoft else colors.bgSurface,
-            border = BorderStroke(1.dp, if (laserActive) colors.accent else colors.borderDivider),
+            border = BorderStroke(1.dp, if (laserActive) colors.accentContent else colors.borderDivider),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(0.9f)
@@ -153,13 +153,13 @@ fun PresenterModeScreen(viewModel: DarkDeskViewModel) {
                         modifier = Modifier
                             .size(56.dp)
                             .clip(CircleShape)
-                            .background(if (laserActive) colors.accent.copy(alpha = 0.25f) else colors.bgSurfaceElevated),
+                            .background(if (laserActive) colors.accentContent.copy(alpha = 0.22f) else colors.bgSurfaceElevated),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
                             contentDescription = "Laser Pad",
-                            tint = if (laserActive) colors.accent else colors.textSecondary,
+                            tint = if (laserActive) colors.accentContent else colors.textSecondary,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -167,7 +167,7 @@ fun PresenterModeScreen(viewModel: DarkDeskViewModel) {
                     Text(
                         text = if (laserActive) "Laser Active" else "Laser Pad",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (laserActive) colors.accent else colors.textSecondary
+                        color = if (laserActive) colors.accentContent else colors.textSecondary
                     )
                 }
             }
@@ -230,11 +230,11 @@ fun PresenterModeScreen(viewModel: DarkDeskViewModel) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = "Next Slide",
-                        tint = colors.accent,
+                        tint = colors.accentContent,
                         modifier = Modifier.size(44.dp)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Next", style = MaterialTheme.typography.titleLarge, color = colors.accent)
+                    Text("Next", style = MaterialTheme.typography.titleLarge, color = colors.accentContent)
                 }
             }
         }
@@ -247,7 +247,7 @@ fun PresenterModeScreen(viewModel: DarkDeskViewModel) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = if (blackoutActive) colors.accentSoft else colors.bgSurface,
-                border = BorderStroke(1.dp, if (blackoutActive) colors.accent else colors.borderDivider),
+                border = BorderStroke(1.dp, if (blackoutActive) colors.accentContent else colors.borderDivider),
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 52.dp)
@@ -263,9 +263,9 @@ fun PresenterModeScreen(viewModel: DarkDeskViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 ) {
-                    Icon(Icons.Rounded.VisibilityOff, contentDescription = "Blackout", tint = if (blackoutActive) colors.accent else colors.textPrimary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.VisibilityOff, contentDescription = "Blackout", tint = if (blackoutActive) colors.accentContent else colors.textPrimary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(8.dp))
-                    Text("Blackout", style = MaterialTheme.typography.labelLarge, color = if (blackoutActive) colors.accent else colors.textPrimary)
+                    Text("Blackout", style = MaterialTheme.typography.labelLarge, color = if (blackoutActive) colors.accentContent else colors.textPrimary)
                 }
             }
             Surface(

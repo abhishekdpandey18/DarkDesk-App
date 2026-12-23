@@ -25,4 +25,14 @@
     <string name="cd_protocol_verify">Run binary protocol verification</string>
     <string name="cd_accent_option">Select %1$s accent color</string>
     <string name="cd_panic_lock">Trigger panic lock on laptop</string>
+    <string name="qs_tile_1_label">DarkDesk 1</string>
+    <string name="qs_tile_2_label">DarkDesk 2</string>
+    <string name="qs_tile_3_label">DarkDesk 3</string>
+    <string name="qs_tile_4_label">DarkDesk 4</string>
+    <string name="qs_tile_deck_label">DarkDesk Deck</string>
+    <string name="notif_deck_channel_name">Control Deck</string>
+    <string name="notif_deck_channel_desc">Persistent PC control deck in the notification shade</string>
+    <string name="notif_deck_title">Notification Panel</string>
+    <string name="notif_deck_locked">Locked</string>
+    <string name="notif_deck_offline">Offline</string>
 </resources>

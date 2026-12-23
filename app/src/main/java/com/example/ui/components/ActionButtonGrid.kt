@@ -111,9 +111,12 @@ private fun ActionDeckTile(
     val fallbackColor = if (button.isDestructive) {
         DarkDeskThemeTokens.colors.statusError
     } else {
-        DarkDeskThemeTokens.colors.accent
+        DarkDeskThemeTokens.colors.accentContent
     }
-    val tint = parseOptionalHexColor(button.colorHex, fallbackColor)
+    val rawTint = parseOptionalHexColor(button.colorHex, fallbackColor)
+    val tint = if (DarkDeskThemeTokens.colors.isLight) {
+        com.example.ui.theme.computeAccessibleAccentForLight(rawTint)
+    } else rawTint
 
     Surface(
         shape = RoundedCornerShape(DarkDeskThemeTokens.FocusBlockCorner),

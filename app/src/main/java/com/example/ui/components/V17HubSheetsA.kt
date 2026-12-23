@@ -138,7 +138,7 @@ internal fun TerminalHubSheet(
                     viewModel.sendTerminalInput(cmdInput)
                     cmdInput = ""
                 }) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Run", tint = c.accent)
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Run", tint = c.accentContent)
                 }
             }
         } else {
@@ -198,7 +198,7 @@ internal fun DevOpsHubSheet(
                         trailing = {
                             Row {
                                 IconButton(onClick = { viewModel.controlDocker(if (d.state == "running") "stop" else "start", d.id) }) {
-                                    Icon(if (d.state == "running") Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "Toggle", tint = c.accent)
+                                    Icon(if (d.state == "running") Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "Toggle", tint = c.accentContent)
                                 }
                                 IconButton(onClick = { viewModel.controlDocker("restart", d.id) }) {
                                     Icon(Icons.Rounded.RestartAlt, contentDescription = "Restart", tint = c.textSecondary)
@@ -230,7 +230,7 @@ internal fun DevOpsHubSheet(
                     OutlinedTextField(value = logUnit, onValueChange = { logUnit = it }, label = { Text("Unit") }, singleLine = true, modifier = Modifier.weight(1f))
                     OneUiPillButton(if (state.logsPaused) "Resume" else "Pause", variant = PillButtonVariant.SECONDARY, onClick = { viewModel.toggleLogsPaused() })
                     IconButton(onClick = { viewModel.startLogStream(logUnit) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Stream", tint = c.accent)
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Stream", tint = c.accentContent)
                     }
                 }
                 Surface(
@@ -426,7 +426,7 @@ internal fun SmartHomeRemoteHubSheet(
                             Icon(Icons.AutoMirrored.Rounded.VolumeDown, contentDescription = "Vol Down", tint = c.textPrimary)
                         }
                         IconButton(onClick = { viewModel.sendMediaCommand(DarkDeskProtocol.MEDIA_CMD_PLAY_PAUSE) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = c.accent)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = c.accentContent)
                         }
                         IconButton(onClick = { viewModel.sendMediaCommand(DarkDeskProtocol.MEDIA_CMD_VOLUME_SET, volume = 0.85f) }) {
                             Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Vol Up", tint = c.textPrimary)
@@ -442,7 +442,7 @@ internal fun SmartHomeRemoteHubSheet(
                         trailing = {
                             Row {
                                 IconButton(onClick = { viewModel.sendWolPacket(d) }) {
-                                    Icon(Icons.Rounded.PowerSettingsNew, contentDescription = "Wake", tint = c.accent)
+                                    Icon(Icons.Rounded.PowerSettingsNew, contentDescription = "Wake", tint = c.accentContent)
                                 }
                                 IconButton(onClick = { viewModel.removeWolDevice(d.id) }) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = c.statusError)

@@ -19,11 +19,11 @@ import org.junit.Test
 class PerformanceUtilsTest {
 
     @Test
-    fun appVersion_isV172WithProtocolV17() {
-        assertEquals("v1.7.2", AppVersion.APP_VERSION)
-        assertEquals("DarkDesk v1.7.2", AppVersion.APP_FULL_TITLE)
-        assertEquals("1.7.2", AppVersion.CLIENT_VERSION_NUMBER)
-        assertEquals("1.7", AppVersion.PROTOCOL_VERSION)
+    fun appVersion_isV20WithProtocolV19() {
+        assertEquals("v2.0", AppVersion.APP_VERSION)
+        assertEquals("DarkDesk v2.0", AppVersion.APP_FULL_TITLE)
+        assertEquals("2.0.0", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("1.9", AppVersion.PROTOCOL_VERSION)
     }
 
     @Test

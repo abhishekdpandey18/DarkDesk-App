@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v2.0 Notification Shade Control Deck (One UI Dark) -->
+    <color name="notif_deck_text_primary">#FFF5F7FA</color>
+    <color name="notif_deck_text_secondary">#FFB0B6C2</color>
+    <color name="notif_deck_btn_bg">#FF1E2026</color>
+    <color name="notif_deck_btn_stroke">#FF2F333E</color>
+    <color name="notif_deck_pill_bg">#FF23262E</color>
+    <color name="notif_deck_pill_stroke">#FF343844</color>
+    <color name="notif_deck_accent_content">#FF00E5FF</color>
+    <color name="notif_deck_online">#FF34D399</color>
+    <color name="notif_deck_offline">#FFF87171</color>
+    <color name="notif_deck_locked">#FFFBBF24</color>
+</resources>

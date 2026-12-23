@@ -122,7 +122,7 @@ fun ConnectScreen(viewModel: DarkDeskViewModel) {
             DarkDeskThemeTokens.colors.statusWarning,
             true
         )
-        is ConnectionState.LocalTestMode -> Triple("Local Test", DarkDeskThemeTokens.colors.accent, false)
+        is ConnectionState.LocalTestMode -> Triple("Local Test", DarkDeskThemeTokens.colors.accentContent, false)
         is ConnectionState.Connecting -> Triple("Connecting", DarkDeskThemeTokens.colors.statusSearching, true)
         is ConnectionState.Error -> Triple(
             (connectionState as ConnectionState.Error).message.take(24),
@@ -132,7 +132,7 @@ fun ConnectScreen(viewModel: DarkDeskViewModel) {
         else -> when {
             isUsbReady -> Triple("USB Ready", DarkDeskThemeTokens.colors.statusSuccess, false)
             isScanning -> Triple("Scanning", DarkDeskThemeTokens.colors.statusSearching, true)
-            else -> Triple("Standby", DarkDeskThemeTokens.colors.accent, false)
+            else -> Triple("Standby", DarkDeskThemeTokens.colors.accentContent, false)
         }
     }
 
@@ -226,8 +226,8 @@ fun ConnectScreen(viewModel: DarkDeskViewModel) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Rounded.Computer, null, tint = if (selected) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textSecondary, modifier = Modifier.size(16.dp))
-                                Text(h.name, style = MaterialTheme.typography.labelLarge, color = if (selected) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textPrimary, maxLines = 1)
+                                Icon(Icons.Rounded.Computer, null, tint = if (selected) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textSecondary, modifier = Modifier.size(16.dp))
+                                Text(h.name, style = MaterialTheme.typography.labelLarge, color = if (selected) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textPrimary, maxLines = 1)
                             }
                         }
                     }
@@ -343,7 +343,7 @@ fun ConnectScreen(viewModel: DarkDeskViewModel) {
                                         Icon(
                                             imageVector = Icons.Rounded.Extension,
                                             contentDescription = null,
-                                            tint = DarkDeskThemeTokens.colors.accent,
+                                            tint = DarkDeskThemeTokens.colors.accentContent,
                                             modifier = Modifier.size(19.dp)
                                         )
                                     }
@@ -603,15 +603,15 @@ private fun ManualConnectDialogV13(
     val isValid = ipText.trim().isNotEmpty() && parsedPort != null && parsedPort in 1..65533
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = DarkDeskThemeTokens.colors.accent,
+        focusedBorderColor = DarkDeskThemeTokens.colors.accentContent,
         unfocusedBorderColor = DarkDeskThemeTokens.colors.borderDivider,
         focusedContainerColor = DarkDeskThemeTokens.colors.bgSurfaceInteractive,
         unfocusedContainerColor = DarkDeskThemeTokens.colors.bgSurfaceInteractive,
         focusedTextColor = DarkDeskThemeTokens.colors.textPrimary,
         unfocusedTextColor = DarkDeskThemeTokens.colors.textPrimary,
-        focusedLabelColor = DarkDeskThemeTokens.colors.accent,
+        focusedLabelColor = DarkDeskThemeTokens.colors.accentContent,
         unfocusedLabelColor = DarkDeskThemeTokens.colors.textSecondary,
-        cursorColor = DarkDeskThemeTokens.colors.accent
+        cursorColor = DarkDeskThemeTokens.colors.accentContent
     )
 
     OneUiBottomDialog(

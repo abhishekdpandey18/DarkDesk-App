@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.AppVersion
+import com.example.util.DiagnosticStatus
+import com.example.util.HardwareDiagnosticReport
 import com.example.DarkDeskViewModel
 import com.example.data.AccessRole
 import com.example.data.AuditLogEntry
@@ -95,7 +97,7 @@ internal fun ProductivityHubSheet(
                         Text(
                             text = state.pomodoro.phase.replaceFirstChar { it.uppercase() },
                             style = MaterialTheme.typography.labelMedium,
-                            color = c.accent
+                            color = c.accentContent
                         )
                         Text(
                             text = state.pomodoro.formattedTime,
@@ -186,7 +188,7 @@ internal fun SecurityVaultHubSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = c.accent, modifier = Modifier.size(40.dp))
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = c.accentContent, modifier = Modifier.size(40.dp))
                         Text("AES-256-GCM Locked", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                         OneUiPillButton("Unlock Vault", onClick = { viewModel.unlockVault() })
                     }
@@ -205,7 +207,7 @@ internal fun SecurityVaultHubSheet(
                         HubCardRow(e.name, "${e.sizeBytes} B") {
                             Row {
                                 IconButton(onClick = { viewModel.copyVaultSecret(e.name) }) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = c.accent)
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = c.accentContent)
                                 }
                                 IconButton(onClick = { viewModel.deleteVaultSecret(e.name) }) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = c.statusError)
@@ -257,7 +259,7 @@ internal fun HealthReportsHubSheet(
                 shape = RoundedCornerShape(16.dp),
                 color = c.bgSurfaceInteractive
             ) {
-                val accent = c.accent
+                val accent = c.accentContent
                 Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
                     val maxV = (state.pingHistory.maxOrNull() ?: 10f).coerceAtLeast(1f)
                     val step = if (state.pingHistory.size > 1) size.width / (state.pingHistory.size - 1) else size.width
@@ -323,7 +325,7 @@ internal fun InputToolsHubSheet(
                     HubCardRow(entry.text.take(44), if (entry.pinned) "Pinned" else "") {
                         Row {
                             IconButton(onClick = { viewModel.togglePinClipboardEntry(entry.id) }) {
-                                Icon(Icons.Rounded.PushPin, contentDescription = "Pin", tint = if (entry.pinned) c.accent else c.textTertiary)
+                                Icon(Icons.Rounded.PushPin, contentDescription = "Pin", tint = if (entry.pinned) c.accentContent else c.textTertiary)
                             }
                             IconButton(onClick = { viewModel.injectRemoteText(entry.text) }) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Paste", tint = c.textPrimary)
@@ -380,34 +382,134 @@ internal fun InputToolsHubSheet(
 }
 
 @Composable
-internal fun UpdaterChangelogHubSheet(state: V17LiveState) {
+internal fun UpdaterChangelogHubSheet(
+    state: V17LiveState,
+    isChecking: Boolean,
+    onRetry: () -> Unit
+) {
     val c = DarkDeskThemeTokens.colors
     val context = LocalContext.current
     val update = state.latestUpdate
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SheetHeaderRow("Updates")
+        SheetHeaderRow(
+            title = "Updates",
+            actionLabel = if (isChecking) "Checking…" else "Refresh",
+            onAction = onRetry
+        )
         HubCardRow(
             title = "${AppVersion.APP_FULL_TITLE} (Android App)",
-            subtitle = "Protocol v${AppVersion.PROTOCOL_VERSION}"
+            subtitle = "Protocol v${AppVersion.PROTOCOL_VERSION} · ${AppVersion.GITHUB_REPO}"
         )
-        if (update != null) {
-            HubCardRow(
-                title = if (update.hasUpdate) "Update ${update.latestTag}" else "Up to Date",
-                subtitle = "Latest: ${update.latestTag}"
-            )
-            Text(update.changelog, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            OneUiPillButton("Open Release", onClick = {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        when {
+            isChecking && update == null -> {
+                HubEmptyState("Checking GitHub Releases…")
+            }
+            update?.errorMessage != null -> {
+                HubCardRow(
+                    title = "Check Failed",
+                    subtitle = update.errorMessage
+                )
+                OneUiPillButton(
+                    text = "Retry",
+                    variant = PillButtonVariant.SECONDARY,
+                    onClick = onRetry,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            update != null -> {
+                HubCardRow(
+                    title = if (update.hasUpdate) "Update ${update.latestTag}" else "Up to Date",
+                    subtitle = "Latest: ${update.latestTag} · Current: ${update.currentTag}"
+                )
+                if (update.changelog.isNotBlank()) {
+                    Text(update.changelog, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
-            }, modifier = Modifier.fillMaxWidth())
-        } else {
-            Text(
-                text = "v1.7 adds 100 features: PTY Terminal, Docker/systemd DevOps, Webcam/Mic, Air Mouse, AES-256-GCM Vault, Access Roles, Pomodoro, Focus Mode, Light/Dark themes, and Widgets.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary
+                OneUiPillButton(
+                    text = "Open Release",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            else -> {
+                Text(
+                    text = "${AppVersion.APP_FULL_TITLE}: GitHub release readiness, real-hardware codec fallback, low-latency Wi-Fi locking, and 1-tap Self-Test diagnostics.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HardwareDiagnosticsSheet(
+    report: HardwareDiagnosticReport?,
+    isRunning: Boolean,
+    onRerun: () -> Unit,
+    onCopyReport: (String) -> Unit
+) {
+    val c = DarkDeskThemeTokens.colors
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SheetHeaderRow(
+            title = "Self-Test",
+            actionLabel = if (isRunning) "Running…" else "Re-run",
+            onAction = onRerun
+        )
+        if (report != null && report.items.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HubMetricCard("Pass", report.passCount.toString(), Modifier.weight(1f))
+                HubMetricCard("Warn", report.warnCount.toString(), Modifier.weight(1f))
+                HubMetricCard("Fail", report.failCount.toString(), Modifier.weight(1f))
+            }
+            report.items.forEach { item ->
+                val pillBg = when (item.status) {
+                    DiagnosticStatus.PASS -> c.statusSuccess.copy(alpha = 0.14f)
+                    DiagnosticStatus.WARN -> c.statusWarning.copy(alpha = 0.14f)
+                    DiagnosticStatus.FAIL -> c.statusErrorContainer
+                }
+                val pillFg = when (item.status) {
+                    DiagnosticStatus.PASS -> c.statusSuccess
+                    DiagnosticStatus.WARN -> c.statusWarning
+                    DiagnosticStatus.FAIL -> c.statusError
+                }
+                HubCardRow(
+                    title = item.title,
+                    subtitle = item.detail,
+                    trailing = {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = pillBg
+                        ) {
+                            Text(
+                                text = item.status.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = pillFg,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                )
+            }
+            OneUiPillButton(
+                text = "Copy Report",
+                variant = PillButtonVariant.SECONDARY,
+                onClick = { onCopyReport(report.toShareableText()) },
+                modifier = Modifier.fillMaxWidth()
             )
+        } else {
+            HubEmptyState(if (isRunning) "Probing hardware…" else "Tap Re-run to test device.")
         }
     }
 }
@@ -421,7 +523,7 @@ private fun HubMetricCard(label: String, value: String, modifier: Modifier = Mod
         color = c.bgSurfaceInteractive
     ) {
         Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold), color = c.accent)
+            Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold), color = c.accentContent)
             Text(label, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
         }
     }
@@ -463,7 +565,7 @@ fun AppLockOverlay(onUnlock: () -> Unit) {
         ) {
             Surface(shape = CircleShape, color = c.accentSoft, modifier = Modifier.size(72.dp)) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = c.accent, modifier = Modifier.size(36.dp))
+                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = c.accentContent, modifier = Modifier.size(36.dp))
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))

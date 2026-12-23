@@ -131,7 +131,7 @@ fun MediaCard(
                         Icon(
                             imageVector = Icons.Rounded.MusicNote,
                             contentDescription = null,
-                            tint = DarkDeskThemeTokens.colors.accent,
+                            tint = DarkDeskThemeTokens.colors.accentContent,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -193,7 +193,7 @@ fun MediaCard(
                                 Text(
                                     text = player.replaceFirstChar(Char::uppercase),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textSecondary,
+                                    color = if (selected) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textSecondary,
                                     maxLines = 1
                                 )
                             }
@@ -219,7 +219,7 @@ fun MediaCard(
                 } else {
                     LinearProgressIndicator(
                         progress = { progress },
-                        color = DarkDeskThemeTokens.colors.accent,
+                        color = DarkDeskThemeTokens.colors.accentContent,
                         trackColor = DarkDeskThemeTokens.colors.borderDivider,
                         modifier = Modifier
                             .fillMaxWidth()

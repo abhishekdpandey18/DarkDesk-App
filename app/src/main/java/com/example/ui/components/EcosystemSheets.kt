@@ -124,7 +124,7 @@ fun CommandOutputSheet(
                     onClick = { onCopy(entry.output) },
                     modifier = Modifier.testTag("copy_command_output_button")
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Output", tint = colors.accent)
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Output", tint = colors.accentContent)
                 }
             }
             Surface(
@@ -216,14 +216,14 @@ fun RemoteFsBrowserSheet(
                     }
                     Column {
                         Text("Browse Host", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                        Text(currentPath, style = MaterialTheme.typography.labelSmall, color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(currentPath, style = MaterialTheme.typography.labelSmall, color = colors.accentContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 IconButton(
                     onClick = { uploadPicker.launch(arrayOf("*/*")) },
                     modifier = Modifier.testTag("remote_fs_upload_button")
                 ) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = "Upload", tint = colors.accent)
+                    Icon(Icons.Rounded.UploadFile, contentDescription = "Upload", tint = colors.accentContent)
                 }
             }
 
@@ -234,7 +234,7 @@ fun RemoteFsBrowserSheet(
                         .padding(vertical = 24.dp),
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    CircularProgressIndicator(color = colors.accent, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(color = colors.accentContent, modifier = Modifier.size(28.dp))
                 }
             } else if (entries.isEmpty()) {
                 Column(
@@ -276,7 +276,7 @@ fun RemoteFsBrowserSheet(
                                 Icon(
                                     imageVector = if (entry.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
                                     contentDescription = null,
-                                    tint = if (entry.isDirectory) colors.accent else colors.textSecondary,
+                                    tint = if (entry.isDirectory) colors.accentContent else colors.textSecondary,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -294,7 +294,7 @@ fun RemoteFsBrowserSheet(
                                         Icon(Icons.Rounded.OpenInNew, contentDescription = "Open On Host", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = { onDownload(entry) }) {
-                                        Icon(Icons.Rounded.Download, contentDescription = "Download", tint = colors.accent, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Download, contentDescription = "Download", tint = colors.accentContent, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -351,7 +351,7 @@ fun PluginsSheet(
             Text(
                 text = "${host.enabledPlugins.size} Active",
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = colors.accent
+                color = colors.accentContent
             )
             LazyColumn(
                 modifier = Modifier
@@ -404,13 +404,17 @@ fun PluginsSheet(
                                     },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("Allow", color = colors.accent)
+                                    Text("Allow", color = colors.accentContent)
                                 }
                             }
                             Switch(
                                 checked = enabled,
                                 onCheckedChange = { onTogglePlugin(plugin) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = colors.accentContent,
+                                    checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+                                    uncheckedThumbColor = androidx.compose.ui.graphics.Color.White
+                                )
                             )
                         }
                     }
@@ -496,7 +500,11 @@ fun NotificationFilterSheet(
                             Switch(
                                 checked = !app.muted,
                                 onCheckedChange = { onToggleMute(app.packageName) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = colors.accentContent,
+                                    checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+                                    uncheckedThumbColor = androidx.compose.ui.graphics.Color.White
+                                )
                             )
                         }
                     }
@@ -641,7 +649,7 @@ fun SmsSheet(
                                 Text(
                                     text = msg.body,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (msg.isIncoming) colors.textPrimary else colors.accent,
+                                    color = if (msg.isIncoming) colors.textPrimary else colors.accentContent,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
@@ -711,7 +719,7 @@ fun ShareTargetSheet(
             Text(
                 text = item.displayLabel,
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.accent,
+                color = colors.accentContent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -735,7 +743,7 @@ fun ShareTargetSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Rounded.Laptop, contentDescription = null, tint = colors.accent)
+                            Icon(Icons.Rounded.Laptop, contentDescription = null, tint = colors.accentContent)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(host.name, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
                                 Text(host.ipAddress, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)

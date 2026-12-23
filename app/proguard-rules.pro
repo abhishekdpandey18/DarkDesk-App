@@ -1,4 +1,4 @@
-# DarkDesk v1.7.2 ProGuard / R8 Keep Rules
+# DarkDesk v1.8 ProGuard / R8 Keep Rules
 
 # Preserve line numbers and file names for crash diagnostics
 -keepattributes SourceFile,LineNumberTable
@@ -22,6 +22,10 @@
 -keep class com.example.network.SystemStatsPayload { *; }
 -keep class com.example.network.TelemetrySnapshot { *; }
 -keep class com.example.network.Protocol { *; }
+-keep class com.example.network.ActiveTransportInfo { *; }
+-keep class com.example.media.DecoderCandidate { *; }
+-keep class com.example.util.HardwareDiagnosticItem { *; }
+-keep class com.example.util.HardwareDiagnosticReport { *; }
 -keep class com.example.data.** { *; }
 
 # AndroidX DataStore / Preferences

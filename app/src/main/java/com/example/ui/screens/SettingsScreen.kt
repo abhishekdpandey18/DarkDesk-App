@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoNotTouch
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
@@ -98,6 +99,8 @@ fun SettingsScreen(viewModel: DarkDeskViewModel) {
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val mutedPackages by viewModel.mutedPackages.collectAsStateWithLifecycle()
     val permissions by viewModel.permissionStatus.collectAsStateWithLifecycle()
+    val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
+    val deckConfig by viewModel.notificationDeckConfig.collectAsStateWithLifecycle()
 
     var showCustomResDialog by remember { mutableStateOf(false) }
     var showNotifFilters by remember { mutableStateOf(false) }
@@ -293,7 +296,7 @@ fun SettingsScreen(viewModel: DarkDeskViewModel) {
                             Icon(
                                 imageVector = Icons.Rounded.Palette,
                                 contentDescription = null,
-                                tint = DarkDeskThemeTokens.colors.accent,
+                                tint = DarkDeskThemeTokens.colors.accentContent,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -423,9 +426,29 @@ fun SettingsScreen(viewModel: DarkDeskViewModel) {
             }
         }
 
-        // ECOSYSTEM (v1.6)
+        // ECOSYSTEM (v1.6) & NOTIFICATION SHADE DECK (v2.0)
         item(key = "settings_ecosystem") {
             OneUiCardGroup(title = "Ecosystem") {
+                OneUiSettingRow(
+                    title = "Notification Panel",
+                    subtitle = when {
+                        !deckConfig.enabled -> "Off"
+                        deckConfig.isShadeLocked -> "Locked · ${deckConfig.lockMode.label}"
+                        else -> "Active · ${deckConfig.gridLayout.capacity} Buttons"
+                    },
+                    leadingIcon = Icons.Rounded.NotificationsActive,
+                    onClick = { viewModel.openNotificationStudio() },
+                    testTag = "settings_notif_studio_row",
+                    trailing = {
+                        OneUiPillButton(
+                            text = "Customize",
+                            variant = PillButtonVariant.SECONDARY,
+                            onClick = { viewModel.openNotificationStudio() },
+                            testTag = "open_notif_studio_button"
+                        )
+                    }
+                )
+                OneUiGroupDivider(hasLeadingIcon = true)
                 OneUiSwitchRow(
                     title = "TLS Default",
                     subtitle = if (settings.tlsPreferred) "TLS 1.3 / 1.2" else "Legacy TCP",
@@ -513,7 +536,28 @@ fun SettingsScreen(viewModel: DarkDeskViewModel) {
             }
         }
 
-        // MANDATORY ABOUT & UPDATER CARD: DarkDesk v1.7 (Android App) + Protocol v1.7
+        // DIAGNOSTICS (v1.8)
+        item(key = "settings_diagnostics_v18") {
+            OneUiCardGroup(title = "Diagnostics") {
+                OneUiSettingRow(
+                    title = "Self-Test",
+                    subtitle = diagnosticReport?.summaryLine ?: "Hardware check",
+                    leadingIcon = Icons.Rounded.HealthAndSafety,
+                    onClick = { viewModel.runHardwareSelfTest() },
+                    testTag = "settings_self_test_row",
+                    trailing = {
+                        OneUiPillButton(
+                            text = "Run",
+                            variant = PillButtonVariant.SECONDARY,
+                            onClick = { viewModel.runHardwareSelfTest() },
+                            testTag = "run_self_test_button"
+                        )
+                    }
+                )
+            }
+        }
+
+        // MANDATORY ABOUT & UPDATER CARD: DarkDesk v1.8 (Android App) + Protocol v1.7
         item(key = "settings_about") {
             OneUiCardGroup(title = "About") {
                 OneUiSettingRow(
@@ -591,7 +635,7 @@ private fun SettingLabelRow(
         Text(
             text = subtitle,
             style = if (useMonospace) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodyMedium,
-            color = DarkDeskThemeTokens.colors.accent
+            color = DarkDeskThemeTokens.colors.accentContent
         )
     }
 }
@@ -634,7 +678,7 @@ private fun <T> ChipRow(
                     Text(
                         text = labelOf(item),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (isSelected) DarkDeskThemeTokens.colors.accent
+                        color = if (isSelected) DarkDeskThemeTokens.colors.accentContent
                         else DarkDeskThemeTokens.colors.textPrimary,
                         maxLines = 1
                     )
@@ -658,15 +702,15 @@ private fun CustomResolutionDialog(
     val valid = w != null && h != null && w in 640..3840 && h in 480..2400
 
     val colors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = DarkDeskThemeTokens.colors.accent,
+        focusedBorderColor = DarkDeskThemeTokens.colors.accentContent,
         unfocusedBorderColor = DarkDeskThemeTokens.colors.borderDivider,
         focusedContainerColor = DarkDeskThemeTokens.colors.bgSurfaceInteractive,
         unfocusedContainerColor = DarkDeskThemeTokens.colors.bgSurfaceInteractive,
         focusedTextColor = DarkDeskThemeTokens.colors.textPrimary,
         unfocusedTextColor = DarkDeskThemeTokens.colors.textPrimary,
-        focusedLabelColor = DarkDeskThemeTokens.colors.accent,
+        focusedLabelColor = DarkDeskThemeTokens.colors.accentContent,
         unfocusedLabelColor = DarkDeskThemeTokens.colors.textSecondary,
-        cursorColor = DarkDeskThemeTokens.colors.accent
+        cursorColor = DarkDeskThemeTokens.colors.accentContent
     )
 
     OneUiBottomDialog(

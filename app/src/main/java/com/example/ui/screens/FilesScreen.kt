@@ -195,7 +195,7 @@ fun FilesScreen(viewModel: DarkDeskViewModel) {
                         Spacer(modifier = Modifier.height(6.dp))
                         LinearProgressIndicator(
                             progress = { transfer.fraction },
-                            color = DarkDeskThemeTokens.colors.accent,
+                            color = DarkDeskThemeTokens.colors.accentContent,
                             trackColor = DarkDeskThemeTokens.colors.borderDivider,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -203,7 +203,7 @@ fun FilesScreen(viewModel: DarkDeskViewModel) {
                         Text(
                             text = "${transfer.receivedChunks}/${transfer.totalChunks} · ${(transfer.fraction * 100).toInt()}%",
                             style = MaterialTheme.typography.labelSmall,
-                            color = DarkDeskThemeTokens.colors.accent
+                            color = DarkDeskThemeTokens.colors.accentContent
                         )
                     }
                 }
@@ -222,7 +222,7 @@ fun FilesScreen(viewModel: DarkDeskViewModel) {
                         Icon(
                             imageVector = Icons.Rounded.FolderOpen,
                             contentDescription = null,
-                            tint = DarkDeskThemeTokens.colors.accent,
+                            tint = DarkDeskThemeTokens.colors.accentContent,
                             modifier = Modifier.size(40.dp)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -257,7 +257,7 @@ fun FilesScreen(viewModel: DarkDeskViewModel) {
                                         Icon(
                                             imageVector = Icons.Rounded.Share,
                                             contentDescription = null,
-                                            tint = DarkDeskThemeTokens.colors.accent,
+                                            tint = DarkDeskThemeTokens.colors.accentContent,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }

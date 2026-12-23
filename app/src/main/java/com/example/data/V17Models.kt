@@ -195,7 +195,8 @@ data class UpdateCheckResult(
     val currentTag: String,
     val hasUpdate: Boolean,
     val changelog: String,
-    val releaseUrl: String
+    val releaseUrl: String,
+    val errorMessage: String? = null
 )
 
 @Immutable
@@ -218,7 +219,7 @@ data class V17LiveState(
     val torchOn: Boolean = false,
     val screenLampOn: Boolean = false,
     val ambientLux: Float = 0f,
-    val terminalLines: List<String> = listOf("DarkDesk v1.7 PTY Ready"),
+    val terminalLines: List<String> = listOf("DarkDesk v2.0 PTY Ready"),
     val gitStatus: GitStatusState = GitStatusState(),
     val dockerContainers: List<DockerContainerItem> = emptyList(),
     val systemdServices: List<SystemdServiceItem> = emptyList(),
@@ -285,7 +286,7 @@ object V17JsonCodec {
     }.getOrDefault(defaultSnippets())
 
     fun defaultSnippets(): List<TextSnippet> = listOf(
-        TextSnippet("snip_sig", ";sig", "Sent from DarkDesk v1.7"),
+        TextSnippet("snip_sig", ";sig", "Sent from DarkDesk v2.0"),
         TextSnippet("snip_shrug", ";shrug", "¯\\_(ツ)_/¯"),
         TextSnippet("snip_git", ";gs", "git status -sb")
     )

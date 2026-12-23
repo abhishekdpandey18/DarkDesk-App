@@ -87,6 +87,9 @@ import com.example.ui.components.RemoteFsBrowserSheet
 import com.example.ui.components.SmsSheet
 import com.example.ui.components.StatHistoryBottomSheet
 import com.example.ui.components.StatTile
+import com.example.data.UnifiedMacro
+import com.example.ui.components.MacroOutputSheet
+import com.example.ui.components.PerfectedMacroGrid
 import com.example.ui.theme.DarkDeskThemeTokens
 import kotlinx.coroutines.delay
 
@@ -111,10 +114,17 @@ fun CompanionScreen(viewModel: DarkDeskViewModel) {
     val smsMessages by viewModel.smsMessages.collectAsStateWithLifecycle()
     val permissions by viewModel.permissionStatus.collectAsStateWithLifecycle()
     val v17State by viewModel.v17State.collectAsStateWithLifecycle()
+    val unifiedMacros by viewModel.unifiedMacros.collectAsStateWithLifecycle()
+    val macroExecStates by viewModel.macroExecutionStates.collectAsStateWithLifecycle()
+    val companionMacros = remember(unifiedMacros) {
+        unifiedMacros.filter { it.showInCompanion }
+    }
 
     var inspectingTile by remember { mutableStateOf<StatTileId?>(null) }
     var pendingDestructiveAction by remember { mutableStateOf<CompanionActionButton?>(null) }
     var pendingPowerProfile by remember { mutableStateOf<PowerProfileOption?>(null) }
+    var pendingCompanionMacro by remember { mutableStateOf<UnifiedMacro?>(null) }
+    var outputMacroId by remember { mutableStateOf<String?>(null) }
     var showRemoteFs by remember { mutableStateOf(false) }
     var showSmsSheet by remember { mutableStateOf(false) }
     var showOutputSheet by remember { mutableStateOf(false) }
@@ -238,7 +248,7 @@ fun CompanionScreen(viewModel: DarkDeskViewModel) {
                                 Text(
                                     text = "${v17State.pomodoro.formattedTime} Focus",
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = DarkDeskThemeTokens.colors.accent,
+                                    color = DarkDeskThemeTokens.colors.accentContent,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
@@ -483,6 +493,45 @@ fun CompanionScreen(viewModel: DarkDeskViewModel) {
                 }
             )
         }
+
+        if (companionMacros.isNotEmpty()) {
+            item(key = "companion_macros_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Macros",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = DarkDeskThemeTokens.colors.textSecondary
+                    )
+                    Text(
+                        text = "${companionMacros.size} pinned",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DarkDeskThemeTokens.colors.textTertiary
+                    )
+                }
+            }
+
+            item(key = "companion_macros_grid") {
+                PerfectedMacroGrid(
+                    macros = companionMacros,
+                    executionStates = macroExecStates,
+                    enabled = controlsEnabled,
+                    onTrigger = { macro ->
+                        if (macro.requireConfirm) {
+                            pendingCompanionMacro = macro
+                        } else {
+                            viewModel.executeUnifiedMacro(macro, sourceSurface = "companion", confirmed = false)
+                        }
+                    },
+                    onViewOutput = { macro -> outputMacroId = macro.id }
+                )
+            }
+        }
     }
 
     // 60s History Modal Bottom Sheet
@@ -516,6 +565,45 @@ fun CompanionScreen(viewModel: DarkDeskViewModel) {
                 text = action.actionId,
                 style = MaterialTheme.typography.labelSmall,
                 color = DarkDeskThemeTokens.colors.textSecondary
+            )
+        }
+    }
+
+    pendingCompanionMacro?.let { macro ->
+        OneUiBottomDialog(
+            title = "${macro.label}?",
+            onDismissRequest = { pendingCompanionMacro = null },
+            confirmText = "Run",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.executeUnifiedMacro(macro, sourceSurface = "companion", confirmed = true)
+                pendingCompanionMacro = null
+            }
+        ) {
+            Text(
+                text = macro.detailSubtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = DarkDeskThemeTokens.colors.textSecondary
+            )
+        }
+    }
+
+    outputMacroId?.let { id ->
+        val macro = unifiedMacros.firstOrNull { it.id == id }
+        val exec = macroExecStates[id]
+        if (macro != null && exec != null) {
+            MacroOutputSheet(
+                macro = macro,
+                executionState = exec,
+                onCopy = { txt -> viewModel.copyTextToClipboard("macro output", txt) },
+                onDismiss = { outputMacroId = null },
+                onRerun = {
+                    if (macro.requireConfirm) {
+                        pendingCompanionMacro = macro
+                    } else {
+                        viewModel.executeUnifiedMacro(macro, sourceSurface = "companion", confirmed = false)
+                    }
+                }
             )
         }
     }
@@ -663,28 +751,30 @@ private fun tileSummaryAndColor(
     tileId: StatTileId,
     stats: SystemStatsPayload?
 ): Pair<String, Color> {
-    val accent = DarkDeskThemeTokens.colors.accent
+    val colors = DarkDeskThemeTokens.colors
+    val accent = colors.accentContent
+    val isLight = colors.isLight
     return when (tileId) {
         StatTileId.CPU -> {
             val txt = stats?.let { "${it.cpu.toInt()}%" } ?: "—"
             val c = when {
-                (stats?.cpu ?: 0f) >= 85f -> DarkDeskThemeTokens.colors.statusError
-                (stats?.cpu ?: 0f) >= 65f -> DarkDeskThemeTokens.colors.statusWarning
+                (stats?.cpu ?: 0f) >= 85f -> colors.statusError
+                (stats?.cpu ?: 0f) >= 65f -> colors.statusWarning
                 else -> accent
             }
             txt to c
         }
         StatTileId.MEMORY -> {
             val txt = stats?.let { "${it.ramPercent.toInt()}%" } ?: "—"
-            txt to Color(0xFF3E91FF)
+            txt to if (isLight) Color(0xFF1659B8) else Color(0xFF3E91FF)
         }
         StatTileId.GPU -> {
             val txt = stats?.gpuUtil?.let { "${it.toInt()}%" } ?: "N/A"
-            txt to Color(0xFF00E676)
+            txt to if (isLight) Color(0xFF007A3D) else Color(0xFF00E676)
         }
         StatTileId.DISK -> {
             val txt = stats?.let { "${it.diskUsed.toInt()}%" } ?: "—"
-            val c = if ((stats?.diskUsed ?: 0f) >= 88f) DarkDeskThemeTokens.colors.statusWarning else Color(0xFFB388FF)
+            val c = if ((stats?.diskUsed ?: 0f) >= 88f) colors.statusWarning else if (isLight) Color(0xFF6A3CC7) else Color(0xFFB388FF)
             txt to c
         }
         StatTileId.NETWORK -> {
@@ -742,7 +832,7 @@ private fun BatteryAndPowerCard(
                         Icon(
                             imageVector = if (charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
                             contentDescription = null,
-                            tint = if (charging) DarkDeskThemeTokens.colors.statusSuccess else DarkDeskThemeTokens.colors.accent,
+                            tint = if (charging) DarkDeskThemeTokens.colors.statusSuccess else DarkDeskThemeTokens.colors.accentContent,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -777,7 +867,7 @@ private fun BatteryAndPowerCard(
                         Icon(
                             imageVector = Icons.Rounded.PhoneAndroid,
                             contentDescription = "Phone Battery",
-                            tint = if (phoneBattery.charging) DarkDeskThemeTokens.colors.statusSuccess else DarkDeskThemeTokens.colors.accent,
+                            tint = if (phoneBattery.charging) DarkDeskThemeTokens.colors.statusSuccess else DarkDeskThemeTokens.colors.accentContent,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -817,7 +907,7 @@ private fun BatteryAndPowerCard(
                             Text(
                                 text = option.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) DarkDeskThemeTokens.colors.accent
+                                color = if (selected) DarkDeskThemeTokens.colors.accentContent
                                 else DarkDeskThemeTokens.colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

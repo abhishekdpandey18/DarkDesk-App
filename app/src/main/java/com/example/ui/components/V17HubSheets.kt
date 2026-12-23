@@ -49,6 +49,9 @@ fun V17HubSheetHost(viewModel: DarkDeskViewModel) {
     val auditLog by viewModel.auditLog.collectAsStateWithLifecycle()
     val clipboardHistory by viewModel.clipboardHistory.collectAsStateWithLifecycle()
     val snippets by viewModel.textSnippets.collectAsStateWithLifecycle()
+    val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
+    val isDiagnosticsRunning by viewModel.isDiagnosticsRunning.collectAsStateWithLifecycle()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
     val c = DarkDeskThemeTokens.colors
 
     ModalBottomSheet(
@@ -77,7 +80,17 @@ fun V17HubSheetHost(viewModel: DarkDeskViewModel) {
                 V17HubSheet.SECURITY_VAULT -> SecurityVaultHubSheet(state, vaultEntries, auditLog, activeHostId, viewModel)
                 V17HubSheet.HEALTH_REPORTS -> HealthReportsHubSheet(state, viewModel)
                 V17HubSheet.INPUT_TOOLS -> InputToolsHubSheet(state, clipboardHistory, snippets, viewModel)
-                V17HubSheet.UPDATER_CHANGELOG -> UpdaterChangelogHubSheet(state)
+                V17HubSheet.UPDATER_CHANGELOG -> UpdaterChangelogHubSheet(
+                    state = state,
+                    isChecking = isCheckingUpdate,
+                    onRetry = { viewModel.checkForAppUpdate() }
+                )
+                V17HubSheet.HARDWARE_DIAGNOSTICS -> HardwareDiagnosticsSheet(
+                    report = diagnosticReport,
+                    isRunning = isDiagnosticsRunning,
+                    onRerun = { viewModel.runHardwareSelfTest() },
+                    onCopyReport = { text -> viewModel.copyTextToClipboard("diagnostics report", text) }
+                )
             }
         }
     }
@@ -132,7 +145,7 @@ internal fun HubChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) c.accent else c.textPrimary,
+            color = if (selected) c.accentContent else c.textPrimary,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
         )

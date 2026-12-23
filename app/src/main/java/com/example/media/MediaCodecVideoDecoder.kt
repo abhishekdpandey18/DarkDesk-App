@@ -1,6 +1,7 @@
 package com.example.media
 
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
@@ -10,12 +11,31 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * Pure descriptor for a video decoder candidate returned by [MediaCodecList] inspection.
+ */
+data class DecoderCandidate(
+    val name: String,
+    val mimeType: String,
+    val isHardwareAccelerated: Boolean,
+    val supportsLowLatency: Boolean
+) {
+    val summaryLabel: String
+        get() {
+            val tags = buildList {
+                add(if (isHardwareAccelerated) "HW" else "SW")
+                if (supportsLowLatency) add("LL")
+            }.joinToString(" · ")
+            return "$name ($tags)"
+        }
+}
+
+/**
  * Zero-copy hardware-accelerated H.264 / H.265 decoder rendering directly to a [SurfaceView]'s [Surface].
  *
- * Applies v1.3 ultra-low-latency tuning:
- * - `KEY_LOW_LATENCY = 1` (API 30+)
- * - `KEY_OPERATING_RATE = Short.MAX_VALUE` (API 23+)
- * - `KEY_PRIORITY = 0` (realtime)
+ * Applies v1.8 real-hardware negotiation:
+ * - Ranks hardware-accelerated and `FEATURE_LowLatency` decoders via [MediaCodecList].
+ * - Automatically falls back from HEVC (H.265) to AVC (H.264) if the primary decoder rejects config.
+ * - Applies `KEY_LOW_LATENCY = 1` (API 30+), `KEY_OPERATING_RATE = Short.MAX_VALUE`, and `KEY_PRIORITY = 0`.
  */
 class MediaCodecVideoDecoder(
     private val mimeType: String,
@@ -28,7 +48,12 @@ class MediaCodecVideoDecoder(
     private val isRunning = AtomicBoolean(false)
     private val bufferInfo = MediaCodec.BufferInfo()
     private val startTimeNanos = System.nanoTime()
+
     var activeCodecName: String = mimeType
+        private set
+    var activeMimeType: String = mimeType
+        private set
+    var usedFallbackCodec: Boolean = false
         private set
 
     @Synchronized
@@ -38,32 +63,69 @@ class MediaCodecVideoDecoder(
             onDecoderError?.invoke("Output surface is not valid.")
             return false
         }
-        return try {
-            val safeWidth = width.coerceAtLeast(320)
-            val safeHeight = height.coerceAtLeast(240)
-            val format = MediaFormat.createVideoFormat(mimeType, safeWidth, safeHeight).apply {
-                setInteger(MediaFormat.KEY_PRIORITY, 0)
-                setInteger(MediaFormat.KEY_FRAME_RATE, targetFrameRate)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-                }
-                setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
-            }
+        val safeWidth = width.coerceAtLeast(320)
+        val safeHeight = height.coerceAtLeast(240)
+        val mimeOrder = buildFallbackMimeOrder(mimeType)
 
-            val decoder = MediaCodec.createDecoderByType(mimeType)
+        var lastError: String? = null
+        mimeOrder.forEachIndexed { index, candidateMime ->
+            val candidate = findBestDecoder(candidateMime)
+            val attempt = tryStartDecoder(
+                surface = surface,
+                targetMime = candidateMime,
+                preferredName = candidate?.name,
+                supportsLowLatency = candidate?.supportsLowLatency ?: false,
+                safeWidth = safeWidth,
+                safeHeight = safeHeight
+            )
+            if (attempt.isSuccess) {
+                usedFallbackCodec = index > 0
+                activeMimeType = candidateMime
+                return true
+            }
+            lastError = attempt.exceptionOrNull()?.message
+        }
+
+        val err = lastError ?: "Hardware decoder initialization failed."
+        onDecoderError?.invoke(err)
+        stop()
+        return false
+    }
+
+    private fun tryStartDecoder(
+        surface: Surface,
+        targetMime: String,
+        preferredName: String?,
+        supportsLowLatency: Boolean,
+        safeWidth: Int,
+        safeHeight: Int
+    ): Result<Unit> = runCatching {
+        val format = MediaFormat.createVideoFormat(targetMime, safeWidth, safeHeight).apply {
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(MediaFormat.KEY_FRAME_RATE, targetFrameRate)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsLowLatency) {
+                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            }
+            runCatching { setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt()) }
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
+        }
+
+        val decoder = if (preferredName != null) {
+            runCatching { MediaCodec.createByCodecName(preferredName) }
+                .getOrElse { MediaCodec.createDecoderByType(targetMime) }
+        } else {
+            MediaCodec.createDecoderByType(targetMime)
+        }
+        try {
             activeCodecName = decoder.name
             decoder.configure(format, surface, null, 0)
             decoder.start()
             codec = decoder
             isRunning.set(true)
-            Log.d(TAG, "Started $activeCodecName ($mimeType ${safeWidth}x${safeHeight})")
-            true
+            Log.d(TAG, "Started $activeCodecName ($targetMime ${safeWidth}x${safeHeight})")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start MediaCodec decoder for $mimeType", e)
-            onDecoderError?.invoke(e.message ?: "Hardware decoder initialization failed.")
-            stop()
-            false
+            runCatching { decoder.release() }
+            throw e
         }
     }
 
@@ -92,6 +154,11 @@ class MediaCodecVideoDecoder(
                     break
                 }
             }
+        } catch (e: MediaCodec.CodecException) {
+            Log.w(TAG, "MediaCodec error (recoverable=${e.isRecoverable}): ${e.diagnosticInfo}")
+            if (!e.isRecoverable) {
+                onDecoderError?.invoke("Decoder error: ${e.message}")
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Decoder frame error: ${e.message}")
             onDecoderError?.invoke("Decoder error: ${e.message}")
@@ -115,16 +182,66 @@ class MediaCodecVideoDecoder(
         private const val OUTPUT_TIMEOUT_US = 0L
 
         /**
-         * Returns the preferred hardware decoder name on this device for display in Settings -> About.
+         * Returns ordered MIME types attempting the requested codec first, falling back to AVC (H.264).
+         */
+        fun buildFallbackMimeOrder(requestedMime: String): List<String> = buildList {
+            add(requestedMime)
+            if (!requestedMime.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true)) {
+                add(MediaFormat.MIMETYPE_VIDEO_AVC)
+            }
+        }
+
+        /**
+         * Pure ranking helper selecting the best hardware-accelerated low-latency decoder.
+         */
+        fun selectPreferredCandidate(candidates: List<DecoderCandidate>): DecoderCandidate? =
+            candidates.maxByOrNull { c ->
+                var score = 0
+                if (c.isHardwareAccelerated) score += 10
+                if (c.supportsLowLatency) score += 5
+                score
+            }
+
+        fun findBestDecoder(mimeType: String): DecoderCandidate? = runCatching {
+            val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            val candidates = list.codecInfos.mapNotNull { info ->
+                if (info.isEncoder) return@mapNotNull null
+                val matchedType = info.supportedTypes.firstOrNull { it.equals(mimeType, ignoreCase = true) }
+                    ?: return@mapNotNull null
+                val hw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    info.isHardwareAccelerated && !info.isSoftwareOnly
+                } else {
+                    !info.name.startsWith("OMX.google.", ignoreCase = true) &&
+                        !info.name.startsWith("c2.android.", ignoreCase = true)
+                }
+                val ll = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching {
+                        info.getCapabilitiesForType(matchedType)
+                            .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+                DecoderCandidate(
+                    name = info.name,
+                    mimeType = matchedType,
+                    isHardwareAccelerated = hw,
+                    supportsLowLatency = ll
+                )
+            }
+            selectPreferredCandidate(candidates)
+        }.getOrNull()
+
+        /**
+         * Returns the preferred hardware decoder summary on this device for display in Settings -> About.
          */
         fun queryPreferredHardwareDecoder(mimeType: String): String {
-            return runCatching {
-                val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-                val match = list.codecInfos.firstOrNull { info ->
-                    !info.isEncoder && info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) }
-                }
-                match?.name ?: "Unavailable ($mimeType)"
-            }.getOrDefault("Default ($mimeType)")
+            val best = findBestDecoder(mimeType)
+            if (best != null) return best.summaryLabel
+            val fallback = if (!mimeType.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true)) {
+                findBestDecoder(MediaFormat.MIMETYPE_VIDEO_AVC)
+            } else null
+            return fallback?.let { "Fallback: ${it.summaryLabel}" } ?: "Unavailable ($mimeType)"
         }
     }
 }

@@ -109,30 +109,95 @@ object V17SystemHelpers {
         return onWifi && !hasVpn
     }
 
+    /**
+     * Compares two semantic version tags (e.g., "v1.8.1" vs "v1.8" or "1.7.2").
+     * Returns > 0 if [remote] is newer than [current], 0 if equal, < 0 if older.
+     */
+    fun compareSemVer(remote: String, current: String): Int {
+        fun parseParts(v: String): List<Int> =
+            v.trim().removePrefix("v").removePrefix("V")
+                .substringBefore('-')
+                .substringBefore('+')
+                .split('.')
+                .map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+
+        val r = parseParts(remote)
+        val c = parseParts(current)
+        val maxLen = maxOf(r.size, c.size, 3)
+        for (i in 0 until maxLen) {
+            val rv = r.getOrElse(i) { 0 }
+            val cv = c.getOrElse(i) { 0 }
+            if (rv != cv) return rv.compareTo(cv)
+        }
+        return 0
+    }
+
     /** Fetches latest DarkDesk release metadata from GitHub Releases API. */
-    suspend fun checkLatestRelease(): UpdateCheckResult? = withContext(Dispatchers.IO) {
-        runCatching {
-            val conn = (URL(AppVersion.GITHUB_RELEASES_API).openConnection() as HttpURLConnection).apply {
+    suspend fun checkLatestRelease(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(AppVersion.GITHUB_RELEASES_API).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 5000
-                readTimeout = 5000
+                connectTimeout = 6000
+                readTimeout = 6000
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "${AppVersion.APP_NAME}/${AppVersion.CLIENT_VERSION_NUMBER}")
             }
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                return@withContext UpdateCheckResult(
+                    latestTag = AppVersion.APP_VERSION,
+                    currentTag = AppVersion.APP_VERSION,
+                    hasUpdate = false,
+                    changelog = "No published GitHub releases found yet.",
+                    releaseUrl = AppVersion.GITHUB_RELEASES_URL
+                )
+            }
+            if (code == 403) {
+                return@withContext UpdateCheckResult(
+                    latestTag = AppVersion.APP_VERSION,
+                    currentTag = AppVersion.APP_VERSION,
+                    hasUpdate = false,
+                    changelog = "",
+                    releaseUrl = AppVersion.GITHUB_RELEASES_URL,
+                    errorMessage = "GitHub rate limit reached. Try again later."
+                )
+            }
             if (code !in 200..299) {
-                conn.disconnect()
-                return@runCatching null
+                return@withContext UpdateCheckResult(
+                    latestTag = AppVersion.APP_VERSION,
+                    currentTag = AppVersion.APP_VERSION,
+                    hasUpdate = false,
+                    changelog = "",
+                    releaseUrl = AppVersion.GITHUB_RELEASES_URL,
+                    errorMessage = "Release check failed (HTTP $code)."
+                )
             }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
             val json = JSONObject(body)
             val tag = json.optString("tag_name", AppVersion.APP_VERSION).ifBlank { AppVersion.APP_VERSION }
-            val notes = json.optString("body", "No changelog notes").take(1600)
+            val notes = json.optString("body", "No changelog notes.").take(2000)
             val url = json.optString("html_url", AppVersion.GITHUB_RELEASES_URL)
-            val hasUpdate = !tag.equals(AppVersion.APP_VERSION, ignoreCase = true) &&
-                !tag.equals(AppVersion.CLIENT_VERSION_NUMBER, ignoreCase = true)
-            UpdateCheckResult(tag, AppVersion.APP_VERSION, hasUpdate, notes, url)
-        }.getOrNull()
+            val hasUpdate = compareSemVer(tag, AppVersion.CLIENT_VERSION_NUMBER) > 0
+            UpdateCheckResult(
+                latestTag = tag,
+                currentTag = AppVersion.APP_VERSION,
+                hasUpdate = hasUpdate,
+                changelog = notes,
+                releaseUrl = url
+            )
+        } catch (e: Exception) {
+            UpdateCheckResult(
+                latestTag = AppVersion.APP_VERSION,
+                currentTag = AppVersion.APP_VERSION,
+                hasUpdate = false,
+                changelog = "",
+                releaseUrl = AppVersion.GITHUB_RELEASES_URL,
+                errorMessage = "Offline or unreachable (${e.javaClass.simpleName})."
+            )
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     /** Exports rolling telemetry samples to app-accessible CSV file. */

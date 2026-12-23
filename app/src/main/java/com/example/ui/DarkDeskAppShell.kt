@@ -76,6 +76,7 @@ import com.example.ui.screens.ConnectScreen
 import com.example.ui.screens.DisplayCanvasScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.MacrosScreen
+import com.example.ui.screens.NotificationStudioScreen
 import com.example.ui.screens.PresenterModeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.DarkDeskThemeTokens
@@ -97,6 +98,7 @@ enum class DarkDeskTab(
 fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
     val isCanvasOpen by viewModel.isCanvasOpen.collectAsStateWithLifecycle()
     val isPresenterOpen by viewModel.isPresenterOpen.collectAsStateWithLifecycle()
+    val isNotificationStudioOpen by viewModel.isNotificationStudioOpen.collectAsStateWithLifecycle()
     val findPhoneActive by viewModel.findPhoneActive.collectAsStateWithLifecycle()
     val pendingPairing by viewModel.pendingPairing.collectAsStateWithLifecycle()
     val pendingShare by viewModel.pendingShareItem.collectAsStateWithLifecycle()
@@ -166,6 +168,13 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
 
         // v1.7 One UI 7 Hub Modal Sheets
         V17HubSheetHost(viewModel = viewModel)
+
+        if (isNotificationStudioOpen) {
+            NotificationStudioScreen(
+                viewModel = viewModel,
+                onClose = { viewModel.closeNotificationStudio() }
+            )
+        }
 
         if (v17State.screenLampOn) {
             ScreenLampOverlay(onDismiss = { viewModel.toggleScreenLamp(false) })
@@ -259,13 +268,13 @@ private fun OneUiSidebarRail(
                         Icon(
                             imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
                             contentDescription = tab.label,
-                            tint = if (selected) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textSecondary,
+                            tint = if (selected) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textSecondary,
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textPrimary
+                            color = if (selected) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textPrimary
                         )
                     }
                 }
@@ -281,14 +290,15 @@ private fun OneUiBottomNavBar(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val navBg = if (DarkDeskThemeTokens.colors.isLight) DarkDeskThemeTokens.colors.bgSurface else DarkDeskThemeTokens.colors.bgCanvas
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = DarkDeskThemeTokens.colors.bgCanvas
+        color = navBg
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(
                 thickness = 1.dp,
-                color = DarkDeskThemeTokens.colors.borderDivider.copy(alpha = 0.65f)
+                color = DarkDeskThemeTokens.colors.borderDivider
             )
             Row(
                 modifier = Modifier
@@ -319,7 +329,7 @@ private fun OneUiBottomNavBar(
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     if (selected) DarkDeskThemeTokens.colors.accentSoft
-                                    else DarkDeskThemeTokens.colors.bgCanvas
+                                    else navBg
                                 )
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
@@ -327,7 +337,7 @@ private fun OneUiBottomNavBar(
                             Icon(
                                 imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
                                 contentDescription = tab.label,
-                                tint = if (selected) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textSecondary,
+                                tint = if (selected) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textSecondary,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -340,7 +350,7 @@ private fun OneUiBottomNavBar(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 letterSpacing = (-0.1).sp
                             ),
-                            color = if (selected) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textSecondary,
+                            color = if (selected) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textSecondary,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             softWrap = false,

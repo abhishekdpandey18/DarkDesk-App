@@ -863,13 +863,13 @@ private fun DockToggleTile(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (active) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textSecondary,
+                tint = if (active) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textSecondary,
                 modifier = Modifier.size(20.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (active) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.textPrimary,
+                color = if (active) DarkDeskThemeTokens.colors.accentContent else DarkDeskThemeTokens.colors.textPrimary,
                 maxLines = 1
             )
         }

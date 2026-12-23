@@ -102,7 +102,7 @@ fun OnboardingWizard(
                     Text(
                         text = AppVersion.APP_FULL_TITLE,
                         style = MaterialTheme.typography.labelMedium,
-                        color = c.accent,
+                        color = c.accentContent,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -198,7 +198,7 @@ fun OnboardingWizard(
                                 modifier = Modifier.size(72.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Security, contentDescription = null, tint = c.accent, modifier = Modifier.size(34.dp))
+                                    Icon(Icons.Rounded.Security, contentDescription = null, tint = c.accentContent, modifier = Modifier.size(34.dp))
                                 }
                             }
                             Spacer(modifier = Modifier.height(16.dp))
@@ -284,7 +284,7 @@ fun OnboardingWizard(
                                 .height(6.dp)
                                 .size(width = if (idx == step) 24.dp else 6.dp, height = 6.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (idx == step) c.accent else c.borderDivider)
+                                .background(if (idx == step) c.accentContent else c.borderDivider)
                         )
                     }
                 }
@@ -328,14 +328,14 @@ private fun ThemeChoiceCard(
         modifier = modifier,
         shape = RoundedCornerShape(DarkDeskThemeTokens.FocusBlockCorner),
         color = if (selected) c.accentSoft else c.bgSurface,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) c.accent else c.borderDivider)
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) c.accentContent else c.borderDivider)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = if (selected) c.accent else c.textSecondary, modifier = Modifier.size(28.dp))
+            Icon(icon, contentDescription = null, tint = if (selected) c.accentContent else c.textSecondary, modifier = Modifier.size(28.dp))
             Text(label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = c.textPrimary)
         }
     }
@@ -355,7 +355,7 @@ private fun PermissionRow(icon: ImageVector, title: String) {
                 .background(c.accentSoft),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = c.accentContent, modifier = Modifier.size(18.dp))
         }
         Text(title, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
     }

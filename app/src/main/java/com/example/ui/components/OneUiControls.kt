@@ -82,8 +82,13 @@ fun OneUiSwitch(
     val haptic = LocalHapticFeedback.current
     val hapticProfile = DarkDeskThemeTokens.hapticProfile
     val motion = LocalMotionPolicy.current
+    val checkedTrack = if (DarkDeskThemeTokens.colors.isLight) {
+        DarkDeskThemeTokens.colors.accentContent
+    } else {
+        DarkDeskThemeTokens.colors.accent
+    }
     val trackColor by animateColorAsState(
-        targetValue = if (checked) DarkDeskThemeTokens.colors.accent else DarkDeskThemeTokens.colors.switchTrackOff,
+        targetValue = if (checked) checkedTrack else DarkDeskThemeTokens.colors.switchTrackOff,
         animationSpec = if (motion.reduceMotion) snap() else spring(
             dampingRatio = DarkDeskMotion.SPRING_DAMPING,
             stiffness = DarkDeskMotion.SPRING_STIFFNESS
@@ -121,7 +126,7 @@ fun OneUiSwitch(
                     .offset(x = thumbOffset)
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(DarkDeskThemeTokens.colors.textPrimary)
+                    .background(Color.White)
             )
         }
     }
@@ -225,12 +230,15 @@ fun OneUiSlider(
                     .clip(CircleShape)
                     .background(DarkDeskThemeTokens.colors.accentSoft)
             )
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(DarkDeskThemeTokens.colors.textPrimary)
-            )
+            Surface(
+                modifier = Modifier.size(20.dp),
+                shape = CircleShape,
+                color = Color.White,
+                border = BorderStroke(
+                    width = if (DarkDeskThemeTokens.colors.isLight) 1.5.dp else 0.dp,
+                    color = if (DarkDeskThemeTokens.colors.isLight) DarkDeskThemeTokens.colors.accentContent else Color.Transparent
+                )
+            ) {}
         }
     }
 }
@@ -270,7 +278,7 @@ fun OneUiPillButton(
     val contentColor = when (variant) {
         PillButtonVariant.PRIMARY -> DarkDeskThemeTokens.colors.textOnAccent
         PillButtonVariant.SECONDARY -> DarkDeskThemeTokens.colors.textPrimary
-        PillButtonVariant.GHOST -> DarkDeskThemeTokens.colors.accent
+        PillButtonVariant.GHOST -> DarkDeskThemeTokens.colors.accentContent
         PillButtonVariant.DESTRUCTIVE -> DarkDeskThemeTokens.colors.statusError
     }
 
@@ -481,7 +489,7 @@ fun OneUiBottomDialog(
                                 color = when {
                                     !confirmEnabled -> DarkDeskThemeTokens.colors.textTertiary
                                     isDestructive -> DarkDeskThemeTokens.colors.statusError
-                                    else -> DarkDeskThemeTokens.colors.accent
+                                    else -> DarkDeskThemeTokens.colors.accentContent
                                 }
                             )
                         }

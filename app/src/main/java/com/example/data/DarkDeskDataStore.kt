@@ -90,6 +90,11 @@ class DarkDeskDataStore(private val context: Context) {
         val AUDIT_LOG_JSON = stringPreferencesKey("audit_log_json")
         val SSH_KEYS_JSON = stringPreferencesKey("ssh_keys_json")
         val PORT_FORWARDS_JSON = stringPreferencesKey("port_forwards_json")
+        // v1.9 Two-Way Macro Studio & Quick Settings keys
+        val UNIFIED_MACROS_JSON = stringPreferencesKey("unified_macros_v19_json")
+        val MACRO_SYNC_QUEUE_JSON = stringPreferencesKey("macro_sync_queue_v19_json")
+        // v2.0 Customizable Notification Shade Control Deck key
+        val NOTIF_DECK_CONFIG_JSON = stringPreferencesKey("notif_deck_config_v20_json")
     }
 
     val settingsFlow: Flow<DarkDeskSettings> = context.darkDeskDataStore.data.map { prefs ->
@@ -98,6 +103,18 @@ class DarkDeskDataStore(private val context: Context) {
 
     val macrosFlow: Flow<List<MacroShortcut>> = context.darkDeskDataStore.data.map { prefs ->
         MacroJsonSerializer.decode(prefs[Keys.MACROS_JSON])
+    }
+
+    val unifiedMacrosFlow: Flow<List<UnifiedMacro>> = context.darkDeskDataStore.data.map { prefs ->
+        UnifiedMacroSerializer.decodeList(prefs[Keys.UNIFIED_MACROS_JSON], fallbackToDefaults = true)
+    }
+
+    val macroSyncQueueFlow: Flow<List<MacroSyncQueueEntry>> = context.darkDeskDataStore.data.map { prefs ->
+        UnifiedMacroSerializer.decodeQueue(prefs[Keys.MACRO_SYNC_QUEUE_JSON])
+    }
+
+    val notificationDeckConfigFlow: Flow<NotificationDeckConfig> = context.darkDeskDataStore.data.map { prefs ->
+        NotificationDeckCodec.decode(prefs[Keys.NOTIF_DECK_CONFIG_JSON])
     }
 
     val trustedHostsFlow: Flow<List<TrustedHost>> = context.darkDeskDataStore.data.map { prefs ->
@@ -336,6 +353,27 @@ class DarkDeskDataStore(private val context: Context) {
 
     suspend fun savePortForwards(items: List<PortForwardRule>) {
         context.darkDeskDataStore.edit { it[Keys.PORT_FORWARDS_JSON] = V17JsonCodec.encodePortForwards(items) }
+    }
+
+    suspend fun saveUnifiedMacros(items: List<UnifiedMacro>) {
+        context.darkDeskDataStore.edit {
+            it[Keys.UNIFIED_MACROS_JSON] = UnifiedMacroSerializer.encodeList(items)
+            it[Keys.MACROS_JSON] = MacroJsonSerializer.encode(
+                items.filter { m -> m.showInEdgeBar }.map { m -> m.toLegacyShortcut() }
+            )
+        }
+    }
+
+    suspend fun saveMacroSyncQueue(items: List<MacroSyncQueueEntry>) {
+        context.darkDeskDataStore.edit {
+            it[Keys.MACRO_SYNC_QUEUE_JSON] = UnifiedMacroSerializer.encodeQueue(items)
+        }
+    }
+
+    suspend fun saveNotificationDeckConfig(config: NotificationDeckConfig) {
+        context.darkDeskDataStore.edit {
+            it[Keys.NOTIF_DECK_CONFIG_JSON] = NotificationDeckCodec.encode(config)
+        }
     }
 
     private fun readSettings(prefs: Preferences): DarkDeskSettings = DarkDeskSettings(

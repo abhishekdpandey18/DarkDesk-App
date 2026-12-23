@@ -133,7 +133,7 @@ fun QrPairingDialog(
                             Icon(
                                 imageVector = Icons.Rounded.QrCodeScanner,
                                 contentDescription = null,
-                                tint = DarkDeskThemeTokens.colors.accent
+                                tint = DarkDeskThemeTokens.colors.accentContent
                             )
                             Text(
                                 text = "Scan QR",
@@ -230,13 +230,13 @@ fun QrPairingDialog(
                             maxLines = 5,
                             shape = RoundedCornerShape(18.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = DarkDeskThemeTokens.colors.accent,
+                                focusedBorderColor = DarkDeskThemeTokens.colors.accentContent,
                                 unfocusedBorderColor = DarkDeskThemeTokens.colors.borderDivider,
                                 focusedContainerColor = DarkDeskThemeTokens.colors.bgSurfaceInteractive,
                                 unfocusedContainerColor = DarkDeskThemeTokens.colors.bgSurfaceInteractive,
                                 focusedTextColor = DarkDeskThemeTokens.colors.textPrimary,
                                 unfocusedTextColor = DarkDeskThemeTokens.colors.textPrimary,
-                                focusedLabelColor = DarkDeskThemeTokens.colors.accent,
+                                focusedLabelColor = DarkDeskThemeTokens.colors.accentContent,
                                 unfocusedLabelColor = DarkDeskThemeTokens.colors.textSecondary
                             ),
                             modifier = Modifier

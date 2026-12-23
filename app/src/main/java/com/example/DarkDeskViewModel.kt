@@ -40,7 +40,12 @@ import com.example.data.FileTransferProgress
 import com.example.data.GitStatusState
 import com.example.data.HostStatusSnapshot
 import com.example.data.LinuxKeyCodes
+import com.example.data.MacroActionType
+import com.example.data.MacroExecutionState
+import com.example.data.MacroOutputMode
 import com.example.data.MacroShortcut
+import com.example.data.MacroSyncQueueEntry
+import com.example.data.MacroSyncRepository
 import com.example.data.PairingVerificationRequest
 import com.example.data.PhoneBatterySnapshot
 import com.example.data.PomodoroState
@@ -59,6 +64,8 @@ import com.example.data.StatTileId
 import com.example.data.TaskItem
 import com.example.data.TextSnippet
 import com.example.data.TrustedHost
+import com.example.data.UnifiedMacro
+import com.example.data.UnifiedMacroPresets
 import com.example.data.V17JsonCodec
 import com.example.data.V17LiveState
 import com.example.data.WeeklyUsageSummary
@@ -77,6 +84,7 @@ import com.example.network.HandshakeInfo
 import com.example.network.MediaStatePayload
 import com.example.network.NsdDiscoveryManager
 import com.example.network.QrPairingPayload
+import com.example.network.SessionTransportGuard
 import com.example.network.SystemStatsPayload
 import com.example.network.TelemetrySnapshot
 import com.example.network.TlsManager
@@ -91,10 +99,23 @@ import com.example.services.DarkDeskMediaService
 import com.example.services.DarkDeskNotificationListener
 import com.example.services.FindPhonePlayer
 import com.example.services.PhoneBatteryMonitor
+import com.example.data.NotificationDeckConfig
+import com.example.data.NotificationDeckLiveState
+import com.example.data.NotificationDeckRepository
+import com.example.data.ShadeActionCatalog
+import com.example.data.ShadePreset
+import com.example.data.ShadeSlotFeedback
+import com.example.data.ShadeStatMetric
+import com.example.services.NotificationDeckBridge
+import com.example.services.NotificationShadeRenderer
+import com.example.services.QsTileBridge
+import com.example.services.QsTileHelper
 import com.example.services.SafFileBridgeServer
 import com.example.services.SmsHelper
 import com.example.services.V17ServiceBridge
 import com.example.util.ClipboardSyncHelper
+import com.example.util.HardwareDiagnosticReport
+import com.example.util.HardwareSelfTest
 import com.example.util.V17SystemHelpers
 import com.example.widgets.DarkDeskWidgetUpdater
 import kotlinx.coroutines.Dispatchers
@@ -139,6 +160,20 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     private val safBridge = SafFileBridgeServer(appContext)
     private val sensorHub = DarkDeskSensorHub(appContext)
     private val vaultManager = EncryptedVaultManager(appContext)
+    private val transportGuard = SessionTransportGuard(appContext)
+    private val macroSyncRepo = MacroSyncRepository(
+        dataStore = dataStore,
+        onSendPacket = { pkt ->
+            if (connectionState.value is ConnectionState.Connected) {
+                client.sendV17Packet(pkt)
+                true
+            } else {
+                false
+            }
+        },
+        onRefreshTiles = { QsTileHelper.requestRefreshAll(appContext) }
+    )
+    private val notificationDeckRepo = NotificationDeckRepository(appContext, dataStore)
     private val csvBuffer = V17StatsCsvBuffer()
     @Volatile private var lastUserActivityMs: Long = System.currentTimeMillis()
     @Volatile private var lastAlertEpochMs: Long = 0L
@@ -181,6 +216,34 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = LinuxKeyCodes.defaultMacros()
     )
+
+    val unifiedMacros: StateFlow<List<UnifiedMacro>> = dataStore.unifiedMacrosFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = UnifiedMacroPresets.defaultCatalog()
+    )
+
+    val macroSyncQueue: StateFlow<List<MacroSyncQueueEntry>> = dataStore.macroSyncQueueFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
+
+    val macroExecutionStates: StateFlow<Map<String, MacroExecutionState>> = macroSyncRepo.executionStates
+    val macroLastSyncMs: StateFlow<Long?> = macroSyncRepo.lastSyncEpochMs
+    val macroRevisionHash: StateFlow<String> = macroSyncRepo.activeRevisionHash
+
+    val notificationDeckConfig: StateFlow<NotificationDeckConfig> = notificationDeckRepo.configFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = NotificationDeckRepository.readFastSnapshot(appContext)
+    )
+    private val _notificationDeckLiveState = MutableStateFlow(
+        NotificationDeckLiveState(isKeyguardLocked = NotificationShadeRenderer.isDeviceKeyguardLocked(appContext))
+    )
+    val notificationDeckLiveState: StateFlow<NotificationDeckLiveState> = _notificationDeckLiveState.asStateFlow()
+    private val _isNotificationStudioOpen = MutableStateFlow(false)
+    val isNotificationStudioOpen: StateFlow<Boolean> = _isNotificationStudioOpen.asStateFlow()
 
     val trustedHosts: StateFlow<List<TrustedHost>> = dataStore.trustedHostsFlow.stateIn(
         scope = viewModelScope,
@@ -298,6 +361,15 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     private val _activeHubSheet = MutableStateFlow<V17HubSheet?>(null)
     val activeHubSheet: StateFlow<V17HubSheet?> = _activeHubSheet.asStateFlow()
 
+    private val _diagnosticReport = MutableStateFlow<HardwareDiagnosticReport?>(null)
+    val diagnosticReport: StateFlow<HardwareDiagnosticReport?> = _diagnosticReport.asStateFlow()
+
+    private val _isDiagnosticsRunning = MutableStateFlow(false)
+    val isDiagnosticsRunning: StateFlow<Boolean> = _isDiagnosticsRunning.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
     private val _pendingTabSwitch = MutableStateFlow<Int?>(null)
     val pendingTabSwitch: StateFlow<Int?> = _pendingTabSwitch.asStateFlow()
 
@@ -348,6 +420,227 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 ) {
                     connectUsb()
                 }
+            }
+        }
+    }
+
+    // ── v2.0 Customizable Notification Shade Control Deck APIs ──
+    fun openNotificationStudio() {
+        _isNotificationStudioOpen.value = true
+    }
+
+    fun closeNotificationStudio() {
+        _isNotificationStudioOpen.value = false
+    }
+
+    private fun startNotificationDeckObserver() {
+        viewModelScope.launch {
+            notificationDeckConfig.collect { cfg ->
+                notificationDeckRepo.writeFastMirror(cfg)
+                if (cfg.enabled) {
+                    NotificationShadeRenderer.notifyThrottled(
+                        appContext,
+                        cfg,
+                        _notificationDeckLiveState.value,
+                        unifiedMacros.value,
+                        force = true
+                    )
+                } else {
+                    NotificationShadeRenderer.cancel(appContext)
+                }
+            }
+        }
+        viewModelScope.launch {
+            systemStats.collect { st ->
+                val prev = _notificationDeckLiveState.value
+                val bat = batteryState.value
+                val media = mediaState.value
+                val connected = connectionState.value is ConnectionState.Connected
+                val host = activeHosts.value[activeHostId.value]?.name
+                    ?: trustedHosts.value.firstOrNull { it.id == activeHostId.value }?.name
+                    ?: ""
+                val next = prev.copy(
+                    isConnected = connected,
+                    hostName = host,
+                    pingMs = telemetry.value.latencyMs.takeIf { it > 0 }?.toLong(),
+                    cpuPercent = st?.cpu?.toInt(),
+                    cpuTempC = st?.cpuTemp?.toInt(),
+                    ramPercent = st?.ramPercent?.toInt(),
+                    gpuPercent = st?.gpuUtil?.toInt(),
+                    hostBatteryPercent = bat?.percent,
+                    netDownKbps = st?.let { (it.netDownMbps * 1024f).toInt() },
+                    netUpKbps = st?.let { (it.netUpMbps * 1024f).toInt() },
+                    mediaTrack = media?.title.orEmpty(),
+                    pairedHostCount = trustedHosts.value.size
+                )
+                _notificationDeckLiveState.value = next
+                val cfg = notificationDeckConfig.value
+                if (cfg.enabled && (cfg.autoShowOnConnect || connected)) {
+                    NotificationShadeRenderer.notifyThrottled(
+                        appContext, cfg, next, unifiedMacros.value, force = false
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateNotificationDeckConfig(transform: (NotificationDeckConfig) -> NotificationDeckConfig) {
+        val next = transform(notificationDeckConfig.value)
+        viewModelScope.launch {
+            notificationDeckRepo.save(next)
+        }
+    }
+
+    fun applyNotificationPreset(preset: ShadePreset) {
+        viewModelScope.launch {
+            notificationDeckRepo.applyPreset(notificationDeckConfig.value, preset)
+        }
+    }
+
+    fun assignNotificationExpandedSlot(index: Int, actionId: String) {
+        viewModelScope.launch {
+            notificationDeckRepo.assignExpandedSlot(notificationDeckConfig.value, index, actionId)
+        }
+    }
+
+    fun assignNotificationCollapsedSlot(index: Int, actionId: String) {
+        viewModelScope.launch {
+            notificationDeckRepo.assignCollapsedSlot(notificationDeckConfig.value, index, actionId)
+        }
+    }
+
+    fun swapNotificationExpandedSlots(fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            notificationDeckRepo.swapExpandedSlots(notificationDeckConfig.value, fromIndex, toIndex)
+        }
+    }
+
+    fun toggleNotificationStatMetric(metric: ShadeStatMetric) {
+        viewModelScope.launch {
+            notificationDeckRepo.toggleStatMetric(notificationDeckConfig.value, metric)
+        }
+    }
+
+    fun toggleShadeLock(locked: Boolean? = null) {
+        val cfg = notificationDeckConfig.value
+        val nextLocked = locked ?: !cfg.isShadeLocked
+        val now = System.currentTimeMillis()
+        NotificationDeckBridge.armedSlotKey = null
+        _notificationDeckLiveState.value = _notificationDeckLiveState.value.copy(
+            armedSlotKey = null,
+            slotFeedback = emptyMap()
+        )
+        updateNotificationDeckConfig {
+            it.copy(
+                isShadeLocked = nextLocked,
+                lastUnlockedAtMs = if (!nextLocked) now else it.lastUnlockedAtMs
+            )
+        }
+    }
+
+    fun pushNotificationDeckNow(force: Boolean = true): Boolean {
+        val cfg = notificationDeckConfig.value
+        val live = _notificationDeckLiveState.value.copy(
+            isConnected = connectionState.value is ConnectionState.Connected,
+            isKeyguardLocked = NotificationShadeRenderer.isDeviceKeyguardLocked(appContext),
+            pairedHostCount = trustedHosts.value.size
+        )
+        _notificationDeckLiveState.value = live
+        return NotificationShadeRenderer.notifyThrottled(
+            appContext, cfg, live, unifiedMacros.value, force = force
+        )
+    }
+
+    private fun cycleNotificationDeckHost() {
+        val hosts = trustedHosts.value
+        if (hosts.size < 2) return
+        val currentIdx = hosts.indexOfFirst { it.id == activeHostId.value }.coerceAtLeast(0)
+        val nextHost = hosts[(currentIdx + 1) % hosts.size]
+        _notificationDeckLiveState.value = _notificationDeckLiveState.value.copy(
+            hostName = nextHost.name,
+            activeHostIndex = (currentIdx + 1) % hosts.size,
+            pairedHostCount = hosts.size
+        )
+        pushNotificationDeckNow(force = true)
+    }
+
+    fun executeNotificationDeckAction(actionId: String, slotKey: String, confirmed: Boolean = false) {
+        val spec = ShadeActionCatalog.resolve(actionId, unifiedMacros.value)
+        if (spec.isMacroRef) {
+            val macroId = actionId.removePrefix(ShadeActionCatalog.MACRO_PREFIX)
+            val macro = unifiedMacros.value.firstOrNull { it.id == macroId }
+            if (macro != null) {
+                executeUnifiedMacro(macro, confirmed = confirmed, sourceSurface = "overlay_deck")
+                flashDeckSlot(slotKey, ShadeSlotFeedback.SUCCESS)
+                return
+            }
+        }
+        val online = connectionState.value is ConnectionState.Connected ||
+            connectionState.value is ConnectionState.LocalTestMode
+        if (!online) {
+            flashDeckSlot(slotKey, ShadeSlotFeedback.ERROR)
+            return
+        }
+        when (spec.opcodeByte) {
+            DarkDeskProtocol.TYPE_MEDIA_COMMAND -> {
+                val cmdId = when (spec.commandPayload) {
+                    "play_pause" -> DarkDeskProtocol.MEDIA_CMD_PLAY_PAUSE
+                    "next" -> DarkDeskProtocol.MEDIA_CMD_NEXT
+                    "prev" -> DarkDeskProtocol.MEDIA_CMD_PREV
+                    "mute" -> DarkDeskProtocol.MEDIA_CMD_MUTE_TOGGLE
+                    "volume_up", "volume_down" -> DarkDeskProtocol.MEDIA_CMD_VOLUME_SET
+                    else -> DarkDeskProtocol.MEDIA_CMD_PLAY_PAUSE
+                }
+                val curVol = mediaState.value?.volume ?: 0.5f
+                val targetVol = when (spec.commandPayload) {
+                    "volume_up" -> (curVol + 0.1f).coerceIn(0f, 1f)
+                    "volume_down" -> (curVol - 0.1f).coerceIn(0f, 1f)
+                    else -> null
+                }
+                client.sendMediaCommand(cmdId = cmdId, volume = targetVol)
+            }
+            DarkDeskProtocol.TYPE_PANIC_LOCK -> triggerPanicLock("notif_shade")
+            DarkDeskProtocol.TYPE_HOST_RECORD -> toggleHostRecording()
+            DarkDeskProtocol.TYPE_HOST_SCREENSHOT -> requestHostScreenshot()
+            DarkDeskProtocol.TYPE_CLIPBOARD -> {
+                client.sendClipboard(clipboardHelper.readCurrentText().orEmpty())
+            }
+            DarkDeskProtocol.TYPE_DESKTOP_LOCK -> {
+                client.sendV17Packet(ControlPacket.DesktopLock(spec.commandPayload, biometricVerified = confirmed))
+            }
+            DarkDeskProtocol.TYPE_KEY -> {
+                client.sendKeyCombo(LinuxKeyCodes.keyCodeForName(spec.commandPayload), DarkDeskProtocol.MOD_CTRL)
+            }
+            DarkDeskProtocol.TYPE_MACRO_COMMAND_EXECUTE -> {
+                client.sendV17Packet(ControlPacket.MacroCommandExecute(spec.commandPayload, confirmed = confirmed, sourceSurface = "overlay_deck"))
+            }
+            else -> {
+                client.sendActionTrigger(spec.commandPayload, confirmed = confirmed)
+            }
+        }
+        flashDeckSlot(slotKey, ShadeSlotFeedback.SUCCESS)
+    }
+
+    private fun flashDeckSlot(slotKey: String, feedback: ShadeSlotFeedback) {
+        val prev = _notificationDeckLiveState.value
+        val updated = prev.copy(
+            slotFeedback = prev.slotFeedback + (slotKey to feedback),
+            armedSlotKey = null,
+            lastFeedbackAtMs = System.currentTimeMillis()
+        )
+        _notificationDeckLiveState.value = updated
+        NotificationShadeRenderer.notifyThrottled(
+            appContext, notificationDeckConfig.value, updated, unifiedMacros.value, force = true
+        )
+        viewModelScope.launch {
+            delay(1_800L)
+            val cur = _notificationDeckLiveState.value
+            if (cur.slotFeedback[slotKey] == feedback) {
+                val cleared = cur.copy(slotFeedback = cur.slotFeedback - slotKey)
+                _notificationDeckLiveState.value = cleared
+                NotificationShadeRenderer.notifyThrottled(
+                    appContext, notificationDeckConfig.value, cleared, unifiedMacros.value, force = true
+                )
             }
         }
     }
@@ -446,17 +739,22 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
             }.collect { (state, tls, count) ->
                 when (state) {
                     is ConnectionState.Connected -> {
+                        transportGuard.acquireLowLatencyLock()
                         companionRepo.markHostSeen()
                         val mode = if (tls) "TLS" else state.host.connectionMode.label
                         val label = if (count > 1) "$count hosts · $mode" else "${state.host.name} · $mode"
                         DarkDeskConnectionService.start(appContext, label)
+                        QsTileHelper.requestRefreshAll(appContext)
+                        viewModelScope.launch { macroSyncRepo.flushOfflineQueue() }
                         if (settings.value.safTreeUri.isNotBlank() && isPluginEnabled(DarkDeskPlugin.SFTP)) {
                             startSafBridgeAndAdvertise(settings.value.safTreeUri)
                         }
                     }
                     is ConnectionState.Disconnected, is ConnectionState.Error -> {
                         companionRepo.markHostDisconnected()
+                        QsTileHelper.requestRefreshAll(appContext)
                         if (sessionClients.isEmpty()) {
+                            transportGuard.releaseLowLatencyLock()
                             DarkDeskConnectionService.stop(appContext)
                             DarkDeskMediaService.stop(appContext)
                             safBridge.stop()
@@ -758,6 +1056,21 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         EcosystemServiceBridge.onStopFindPhoneRequest = {
             stopFindPhone()
         }
+        QsTileBridge.isHostConnected = { connectionState.value is ConnectionState.Connected }
+        QsTileBridge.executionStateFor = { id -> macroSyncRepo.executionStates.value[id] }
+        QsTileBridge.onExecuteMacro = { macro, confirmed, sourceSurface ->
+            executeUnifiedMacro(macro, confirmed = confirmed, sourceSurface = sourceSurface)
+        }
+        NotificationDeckBridge.onExecuteAction = { actionId, slotKey, confirmed ->
+            executeNotificationDeckAction(actionId, slotKey, confirmed)
+        }
+        NotificationDeckBridge.onToggleLock = { toggleShadeLock() }
+        NotificationDeckBridge.onRefreshRequested = { pushNotificationDeckNow(force = true) }
+        NotificationDeckBridge.onCycleHostRequested = { cycleNotificationDeckHost() }
+        NotificationDeckBridge.onScreenLockChanged = { isLocked ->
+            _notificationDeckLiveState.value = _notificationDeckLiveState.value.copy(isKeyguardLocked = isLocked)
+        }
+        startNotificationDeckObserver()
     }
 
     private fun registerUsbReceiver() {
@@ -1770,7 +2083,114 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 meetingActive = packet.active,
                 meetingElapsedSec = packet.elapsedSeconds
             )
+            // v1.9 Two-Way Macro Studio & Quick Settings packets (0x50–0x54)
+            is ControlPacket.MacroCatalogSync -> viewModelScope.launch {
+                macroSyncRepo.handleIncomingCatalog(packet)
+            }
+            is ControlPacket.MacroUpsert -> viewModelScope.launch {
+                macroSyncRepo.handleIncomingUpsert(packet)
+            }
+            is ControlPacket.MacroDelete -> viewModelScope.launch {
+                macroSyncRepo.handleIncomingDelete(packet)
+            }
+            is ControlPacket.MacroCommandOutput -> {
+                macroSyncRepo.handleIncomingOutput(packet)
+                val macro = unifiedMacros.value.firstOrNull { it.id == packet.macroId }
+                if (macro?.outputMode == MacroOutputMode.TOAST_EXIT && packet.status != "running") {
+                    val msg = if (packet.exitCode == 0) "${macro.label}: Done (${packet.durationMs}ms)"
+                    else "${macro.label}: Exit ${packet.exitCode}"
+                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
             else -> Unit
+        }
+    }
+
+    // ── v1.9 Two-Way Macro Studio APIs ──
+    fun saveUnifiedMacro(macro: UnifiedMacro) {
+        viewModelScope.launch {
+            val saved = macroSyncRepo.upsertLocal(macro, isHostConnected = connectionState.value is ConnectionState.Connected)
+            val msg = if (connectionState.value is ConnectionState.Connected) {
+                if (saved.pendingHostApproval) "Synced · Pending approval" else "Synced ${saved.label}"
+            } else {
+                "Saved offline · queued"
+            }
+            Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun deleteUnifiedMacro(macroId: String) {
+        viewModelScope.launch {
+            macroSyncRepo.deleteLocal(macroId, isHostConnected = connectionState.value is ConnectionState.Connected)
+        }
+    }
+
+    fun moveUnifiedMacro(index: Int, delta: Int) {
+        viewModelScope.launch {
+            macroSyncRepo.reorderLocal(index, delta, isHostConnected = connectionState.value is ConnectionState.Connected)
+        }
+    }
+
+    fun syncMacrosNow() {
+        viewModelScope.launch {
+            if (connectionState.value !is ConnectionState.Connected) {
+                Toast.makeText(appContext, "Host offline · queued", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            macroSyncRepo.flushOfflineQueue()
+            Toast.makeText(appContext, "Macros synced", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun resetUnifiedMacrosToDefault() {
+        viewModelScope.launch {
+            macroSyncRepo.resetToDefaults(isHostConnected = connectionState.value is ConnectionState.Connected)
+            Toast.makeText(appContext, "Macros reset", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun executeUnifiedMacro(
+        macro: UnifiedMacro,
+        confirmed: Boolean = false,
+        sourceSurface: String = "macro_studio"
+    ) {
+        if (connectionState.value !is ConnectionState.Connected && connectionState.value !is ConnectionState.LocalTestMode) {
+            macroSyncRepo.markExecutionResult(macro.id, ok = false, exitCode = -1, stderr = "Host offline. Connect first.")
+            Toast.makeText(appContext, "Connect to a host first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val started = System.currentTimeMillis()
+        macroSyncRepo.markExecutionStarted(macro.id)
+
+        when (macro.type) {
+            MacroActionType.KEY_CHORD -> {
+                client.sendKeyCombo(macro.keycode, macro.modifiers)
+                macroSyncRepo.markExecutionResult(
+                    macroId = macro.id,
+                    ok = true,
+                    exitCode = 0,
+                    stdout = "Sent ${macro.keyChord}",
+                    durationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+                )
+            }
+            MacroActionType.HOST_COMMAND -> {
+                client.sendV17Packet(
+                    ControlPacket.MacroCommandExecute(
+                        macroId = macro.id,
+                        confirmed = confirmed,
+                        sourceSurface = sourceSurface
+                    )
+                )
+                if (connectionState.value is ConnectionState.LocalTestMode) {
+                    macroSyncRepo.markExecutionResult(
+                        macroId = macro.id,
+                        ok = true,
+                        exitCode = 0,
+                        stdout = "[Local Test] ${macro.detailSubtitle}",
+                        durationMs = 12L
+                    )
+                }
+            }
         }
     }
 
@@ -2310,12 +2730,32 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { dataStore.saveNotes(notes.value.filterNot { it.id == id }) }
     }
 
-    // ── Domain 9: Updater, Onboarding & Crash Log ──
+    // ── Domain 9: Updater, Diagnostics, Onboarding & Crash Log ──
     fun checkForAppUpdate() {
+        if (_isCheckingUpdate.value) return
+        _activeHubSheet.value = V17HubSheet.UPDATER_CHANGELOG
+        _isCheckingUpdate.value = true
         viewModelScope.launch {
-            val res = V17SystemHelpers.checkLatestRelease()
-            _v17State.value = _v17State.value.copy(latestUpdate = res)
-            _activeHubSheet.value = V17HubSheet.UPDATER_CHANGELOG
+            try {
+                val res = V17SystemHelpers.checkLatestRelease()
+                _v17State.value = _v17State.value.copy(latestUpdate = res)
+            } finally {
+                _isCheckingUpdate.value = false
+            }
+        }
+    }
+
+    fun runHardwareSelfTest() {
+        _activeHubSheet.value = V17HubSheet.HARDWARE_DIAGNOSTICS
+        if (_isDiagnosticsRunning.value) return
+        _isDiagnosticsRunning.value = true
+        viewModelScope.launch {
+            try {
+                val report = HardwareSelfTest.runAll(appContext, transportGuard, usbDetector)
+                _diagnosticReport.value = report
+            } finally {
+                _isDiagnosticsRunning.value = false
+            }
         }
     }
 
@@ -2334,6 +2774,13 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         V17ServiceBridge.onActionTrigger = null
         V17ServiceBridge.onConnectHost = null
         V17ServiceBridge.onWidgetAction = null
+        QsTileBridge.onExecuteMacro = null
+        NotificationDeckBridge.onExecuteAction = null
+        NotificationDeckBridge.onToggleLock = null
+        NotificationDeckBridge.onRefreshRequested = null
+        NotificationDeckBridge.onCycleHostRequested = null
+        NotificationDeckBridge.onScreenLockChanged = null
+        transportGuard.releaseLowLatencyLock()
         sensorHub.releaseAll()
         clipboardHelper.stop()
         audioPlayer.stop()

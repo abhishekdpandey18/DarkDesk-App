@@ -115,6 +115,13 @@ object DarkDeskProtocol {
     const val TYPE_APP_TIME_STATS: Byte = 0x4B
     const val TYPE_MEETING_MODE: Byte = 0x4C
 
+    // v1.9 Two-Way Macro Studio & Quick Settings packets (0x50–0x54)
+    const val TYPE_MACRO_CATALOG_SYNC: Byte = 0x50
+    const val TYPE_MACRO_UPSERT: Byte = 0x51
+    const val TYPE_MACRO_DELETE: Byte = 0x52
+    const val TYPE_MACRO_COMMAND_EXECUTE: Byte = 0x53
+    const val TYPE_MACRO_COMMAND_OUTPUT: Byte = 0x54
+
     const val POINTER_PAYLOAD_SIZE: Int = 10
     const val STYLUS_PAYLOAD_SIZE: Int = 17
     const val KEY_PAYLOAD_SIZE: Int = 6
@@ -469,6 +476,7 @@ object DarkDeskProtocol {
                 )
             }
             else -> ProtocolV17Ext.encode(packet)
+                ?: ProtocolV19Ext.encode(packet)
                 ?: throw IllegalArgumentException("Unsupported control packet: ${packet::class.simpleName}")
         }
 
@@ -728,7 +736,8 @@ object DarkDeskProtocol {
                     biometricVerified = map["biometric_verified"] as? Boolean ?: false
                 )
             }
-            else -> ProtocolV17Ext.decode(type, payload)
+            else -> ProtocolV19Ext.decode(type, payload)
+                ?: ProtocolV17Ext.decode(type, payload)
                 ?: throw IllegalArgumentException("Unknown control packet type: 0x${type.toUByte().toString(16)}")
         }
     }
@@ -950,7 +959,7 @@ object DarkDeskProtocol {
             ControlPacket.SmsSend("+15551234567", "Hi"),
             ControlPacket.CallEvent("ringing", "+15551234567", "Alex", false),
             ControlPacket.DesktopLock("unlock", true)
-        ) + ProtocolV17Ext.selfTestSamples()
+        ) + ProtocolV17Ext.selfTestSamples() + ProtocolV19Ext.selfTestSamples()
         var totalBytes = 0
         for (sample in samples) {
             val encoded = encodeControlPacket(sample)
@@ -1380,6 +1389,13 @@ sealed class ControlPacket(val typeId: Byte) {
     data class DndSync(val enabled: Boolean, val source: String = "android") : ControlPacket(DarkDeskProtocol.TYPE_DND_SYNC)
     data class AppTimeStats(val itemsJson: String = "[]") : ControlPacket(DarkDeskProtocol.TYPE_APP_TIME_STATS)
     data class MeetingMode(val active: Boolean, val elapsedSeconds: Long = 0L, val muteMic: Boolean = true, val disableCam: Boolean = true) : ControlPacket(DarkDeskProtocol.TYPE_MEETING_MODE)
+
+    // v1.9 Two-Way Macro Studio & Quick Settings packets (0x50–0x54)
+    data class MacroCatalogSync(val revisionHash: String, val updatedAtMs: Long, val macrosJson: String) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_CATALOG_SYNC)
+    data class MacroUpsert(val macroId: String, val macroJson: String, val requiresHostApproval: Boolean = false, val updatedAtMs: Long = System.currentTimeMillis()) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_UPSERT)
+    data class MacroDelete(val macroId: String) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_DELETE)
+    data class MacroCommandExecute(val macroId: String, val confirmed: Boolean = false, val sourceSurface: String = "companion") : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_EXECUTE)
+    data class MacroCommandOutput(val macroId: String, val status: String, val exitCode: Int = 0, val stdoutChunk: String = "", val stderrChunk: String = "", val durationMs: Long = 0L) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_OUTPUT)
 }
 
 @Immutable
