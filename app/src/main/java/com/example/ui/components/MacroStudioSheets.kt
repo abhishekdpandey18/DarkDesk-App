@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.LinuxKeyCodes
 import com.example.data.MacroActionType
+import com.example.data.MacroCardSpan
 import com.example.data.MacroExecutionState
 import com.example.data.MacroOutputMode
 import com.example.data.UnifiedMacro
@@ -97,6 +98,14 @@ fun UnifiedMacroEditorDialog(
     var showInWidget by remember(existing) { mutableStateOf(existing?.showInWidget ?: false) }
     var qsSlot by remember(existing) { mutableIntStateOf(existing?.qsSlot ?: 0) }
 
+    // v2.3.1 Command Deck card styling
+    var category by remember(existing) { mutableStateOf(existing?.category ?: "System") }
+    var cardSpan by remember(existing) { mutableStateOf(existing?.span ?: MacroCardSpan.ONE_BY_ONE) }
+    var emoji by remember(existing) { mutableStateOf(existing?.emoji ?: "") }
+    var badgeOverride by remember(existing) { mutableStateOf(existing?.badgeOverride ?: "") }
+    var borderGlow by remember(existing) { mutableStateOf(existing?.borderGlow ?: false) }
+    var hapticStrength by remember(existing) { mutableIntStateOf(existing?.hapticStrength ?: 1) }
+
     val comboPreview = LinuxKeyCodes.formatCombo(modifiers.toByte(), selectedKeyName)
     val isValid = label.trim().isNotEmpty() && when (actionType) {
         MacroActionType.KEY_CHORD -> true
@@ -144,6 +153,12 @@ fun UnifiedMacroEditorDialog(
                         showInEdgeBar = showInEdgeBar,
                         showInWidget = showInWidget,
                         qsSlot = qsSlot,
+                        category = category.trim().ifBlank { "System" },
+                        span = cardSpan,
+                        badgeOverride = badgeOverride.trim().uppercase().take(4),
+                        emoji = emoji.trim().take(4),
+                        borderGlow = borderGlow,
+                        hapticStrength = hapticStrength,
                         order = existing?.order ?: 0,
                         updatedAtMs = System.currentTimeMillis(),
                         pendingHostApproval = existing?.pendingHostApproval ?: (actionType == MacroActionType.HOST_COMMAND)
@@ -348,6 +363,59 @@ fun UnifiedMacroEditorDialog(
                 }
             }
 
+            // Command Deck Category, Size Span, Badge, Glow & Haptics
+            Text("Category", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                UnifiedMacroPresets.defaultCategories.filter { it != "All" }.forEach { cat ->
+                    HubChip(cat, selected = category.equals(cat, ignoreCase = true)) { category = cat }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = emoji,
+                    onValueChange = { emoji = it.take(4) },
+                    label = { Text("Emoji") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = tfColors,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = badgeOverride,
+                    onValueChange = { badgeOverride = it.uppercase().take(4) },
+                    label = { Text("Badge") },
+                    placeholder = { Text("CMD") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = tfColors,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Text("Card Size", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MacroCardSpan.entries.forEach { sp ->
+                    HubChip(sp.label, selected = cardSpan == sp) { cardSpan = sp }
+                }
+            }
+
+            Text("Haptics", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0 to "Off", 1 to "Soft", 2 to "Strong").forEach { (level, labelText) ->
+                    HubChip(labelText, selected = hapticStrength == level) { hapticStrength = level }
+                }
+            }
+
+            ToggleLine("Border Glow", borderGlow) { borderGlow = it }
+
             // Multi-surface placement + Quick Settings Slot (1..4)
             Text("Surfaces", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -473,6 +541,137 @@ fun MacroOutputSheet(
                     variant = PillButtonVariant.PRIMARY,
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Floating "Run Custom Cmd" bottom sheet streaming stdout/stderr directly over `0x53`/`0x54`.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuickRunCommandSheet(
+    executionState: MacroExecutionState?,
+    isConnected: Boolean,
+    onRunCommand: (String) -> Unit,
+    onCopy: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = DarkDeskThemeTokens.colors
+    var commandText by remember { mutableStateOf("") }
+    val tfColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = c.accentContent,
+        unfocusedBorderColor = c.borderDivider,
+        focusedContainerColor = c.bgSurfaceInteractive,
+        unfocusedContainerColor = c.bgSurfaceInteractive,
+        focusedTextColor = c.textPrimary,
+        unfocusedTextColor = c.textPrimary,
+        focusedLabelColor = c.accentContent,
+        unfocusedLabelColor = c.textSecondary,
+        cursorColor = c.accentContent
+    )
+    val presets = remember {
+        listOf("uname -a", "uptime", "git status -sb", "df -h /")
+    }
+    val outputText = buildString {
+        if (!executionState?.stdout.isNullOrBlank()) appendLine(executionState?.stdout?.trimEnd())
+        if (!executionState?.stderr.isNullOrBlank()) {
+            if (isNotEmpty()) appendLine()
+            appendLine("[stderr]")
+            appendLine(executionState?.stderr?.trimEnd())
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.bgSurfaceElevated,
+        shape = RoundedCornerShape(topStart = DarkDeskThemeTokens.SheetCorner, topEnd = DarkDeskThemeTokens.SheetCorner)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SheetHeaderRow(
+                title = "Quick Run",
+                actionLabel = if (isConnected) "Run" else "Offline",
+                onAction = {
+                    val trimmed = commandText.trim()
+                    if (isConnected && trimmed.isNotEmpty()) onRunCommand(trimmed)
+                }
+            )
+            OutlinedTextField(
+                value = commandText,
+                onValueChange = { commandText = it },
+                label = { Text("Shell Command") },
+                placeholder = { Text("systemctl status") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = tfColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_run_input")
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { preset ->
+                    HubChip(preset, selected = commandText == preset) { commandText = preset }
+                }
+            }
+            if (executionState != null) {
+                Text(
+                    text = executionState.summaryText.ifBlank { "Ready" },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.accentContent
+                )
+            }
+            if (outputText.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (c.isLight) Color(0xFF16181F) else Color(0xFF0A0B0E),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = outputText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = Color(0xFFE6EDF3),
+                        modifier = Modifier
+                            .padding(14.dp)
+                            .verticalScroll(rememberScrollState())
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (outputText.isNotBlank()) {
+                    OneUiPillButton(
+                        text = "Copy",
+                        variant = PillButtonVariant.SECONDARY,
+                        onClick = { onCopy(outputText) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OneUiPillButton(
+                    text = "Run Cmd",
+                    variant = PillButtonVariant.PRIMARY,
+                    onClick = {
+                        val trimmed = commandText.trim()
+                        if (isConnected && trimmed.isNotEmpty()) onRunCommand(trimmed)
+                    },
+                    enabled = isConnected && commandText.trim().isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                    testTag = "quick_run_submit_button"
                 )
             }
         }

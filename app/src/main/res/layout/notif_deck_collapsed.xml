@@ -38,7 +38,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="DarkDesk v2.0"
+                android:text="DarkDesk v2.3.1"
                 android:textColor="@color/notif_deck_text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -49,7 +49,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Offline · DarkDesk v2.0"
+                android:text="Offline · DarkDesk v2.3.1"
                 android:textColor="@color/notif_deck_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>

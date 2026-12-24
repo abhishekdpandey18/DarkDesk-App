@@ -86,9 +86,11 @@ import com.example.network.MediaStatePayload
 import com.example.network.NsdDiscoveryManager
 import com.example.network.QrPairingPayload
 import com.example.network.SessionTransportGuard
+import com.example.network.SessionTransportMode
 import com.example.network.SystemStatsPayload
 import com.example.network.TelemetrySnapshot
 import com.example.network.TlsManager
+import com.example.network.UnifiedAutoConnector
 import com.example.network.UsbTunnelDetector
 import com.example.security.EncryptedVaultManager
 import com.example.security.VaultFileEntry
@@ -347,6 +349,25 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     private val _isCanvasOpen = MutableStateFlow(false)
     val isCanvasOpen: StateFlow<Boolean> = _isCanvasOpen.asStateFlow()
 
+    // v2.3.1 Command-First Auto-Connect & On-Demand Display state
+    private val _sessionTransportMode = MutableStateFlow(SessionTransportMode.OFFLINE)
+    val sessionTransportMode: StateFlow<SessionTransportMode> = _sessionTransportMode.asStateFlow()
+
+    private val _isDisplayActive = MutableStateFlow(false)
+    val isDisplayActive: StateFlow<Boolean> = _isDisplayActive.asStateFlow()
+
+    private val _isHostSheetOpen = MutableStateFlow(false)
+    val isHostSheetOpen: StateFlow<Boolean> = _isHostSheetOpen.asStateFlow()
+
+    private val _autoConnectOnLaunch = MutableStateFlow(true)
+    val autoConnectOnLaunch: StateFlow<Boolean> = _autoConnectOnLaunch.asStateFlow()
+
+    private val _quickRunExecutionState = MutableStateFlow<MacroExecutionState?>(null)
+    val quickRunExecutionState: StateFlow<MacroExecutionState?> = _quickRunExecutionState.asStateFlow()
+
+    private val _activeTransportLabel = MutableStateFlow("")
+    val activeTransportLabel: StateFlow<String> = _activeTransportLabel.asStateFlow()
+
     private val _lastMacroFeedback = MutableStateFlow<String?>(null)
     val lastMacroFeedback: StateFlow<String?> = _lastMacroFeedback.asStateFlow()
 
@@ -473,7 +494,9 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                     netDownKbps = st?.let { (it.netDownMbps * 1024f).toInt() },
                     netUpKbps = st?.let { (it.netUpMbps * 1024f).toInt() },
                     mediaTrack = media?.title.orEmpty(),
-                    pairedHostCount = trustedHosts.value.size
+                    pairedHostCount = trustedHosts.value.size,
+                    transportLabel = _activeTransportLabel.value,
+                    isDisplayActive = _isDisplayActive.value
                 )
                 _notificationDeckLiveState.value = next
                 val cfg = notificationDeckConfig.value
@@ -1091,10 +1114,16 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         NotificationDeckBridge.onToggleLock = { toggleShadeLock() }
         NotificationDeckBridge.onRefreshRequested = { pushNotificationDeckNow(force = true) }
         NotificationDeckBridge.onCycleHostRequested = { cycleNotificationDeckHost() }
+        NotificationDeckBridge.onExtendScreenRequested = {
+            toggleDisplaySession(DarkDeskProtocol.DISPLAY_ACTION_START_EXTEND)
+        }
         NotificationDeckBridge.onScreenLockChanged = { isLocked ->
             _notificationDeckLiveState.value = _notificationDeckLiveState.value.copy(isKeyguardLocked = isLocked)
         }
         startNotificationDeckObserver()
+        if (_autoConnectOnLaunch.value) {
+            runUnifiedAutoConnect()
+        }
     }
 
     private fun registerUsbReceiver() {
@@ -1410,6 +1439,135 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun minimizeCanvas() {
         _isCanvasOpen.value = false
+        if (_isDisplayActive.value) {
+            _isDisplayActive.value = false
+            client.sendV17Packet(
+                ControlPacket.DisplaySessionControl(action = DarkDeskProtocol.DISPLAY_ACTION_STOP)
+            )
+            if (connectionState.value is ConnectionState.Connected) {
+                _sessionTransportMode.value = SessionTransportMode.CONTROL_ACTIVE
+            } else {
+                _sessionTransportMode.value = SessionTransportMode.OFFLINE
+            }
+            pushNotificationDeckNow(force = true)
+        }
+    }
+
+    // ── v2.3.1 Command-First Auto-Connect, Host Sheet & On-Demand Display APIs ──
+    fun openHostSheet() {
+        _isHostSheetOpen.value = true
+    }
+
+    fun closeHostSheet() {
+        _isHostSheetOpen.value = false
+    }
+
+    fun setAutoConnectOnLaunch(enabled: Boolean) {
+        _autoConnectOnLaunch.value = enabled
+        if (enabled && connectionState.value is ConnectionState.Disconnected) {
+            runUnifiedAutoConnect()
+        }
+    }
+
+    fun runUnifiedAutoConnect() {
+        if (connectionState.value is ConnectionState.Connected ||
+            connectionState.value is ConnectionState.Connecting
+        ) return
+        viewModelScope.launch {
+            _sessionTransportMode.value = SessionTransportMode.CONNECTING
+            val usbCandidate = if (usbDetector.isTunnelDetected.value) usbDetector.buildUsbHost() else null
+            val mdnsCandidates = discoveredHosts.value
+            val trustedCandidates = trustedHosts.value.map { t ->
+                DiscoveredHost(
+                    id = t.id,
+                    name = t.name,
+                    ipAddress = t.ipAddress,
+                    videoPort = t.videoPort,
+                    controlPort = t.controlPort,
+                    audioPort = t.audioPort,
+                    tlsSupported = t.tlsEnabled,
+                    sha256Pin = t.sha256Pin
+                )
+            }
+            val candidates = UnifiedAutoConnector.buildCandidates(
+                usbHost = usbCandidate,
+                mdnsHosts = mdnsCandidates,
+                trustedHosts = trustedCandidates
+            )
+            val winner = UnifiedAutoConnector.raceTransports(candidates)
+            if (winner != null) {
+                _activeTransportLabel.value = winner.transportLabel
+                connectHost(winner.host, openCanvas = false)
+                _sessionTransportMode.value = SessionTransportMode.CONTROL_ACTIVE
+                // Immediate 200ms post-connect sync of Macros (0x50), Shade (0x55), Telemetry (0x56)
+                kotlinx.coroutines.delay(200L)
+                macroSyncRepo.flushOfflineQueue()
+                client.sendV17Packet(ControlPacket.TelemetrySnapshotRequest)
+                pushNotificationDeckNow(force = true)
+            } else {
+                _sessionTransportMode.value = if (connectionState.value is ConnectionState.Connected) {
+                    SessionTransportMode.CONTROL_ACTIVE
+                } else {
+                    SessionTransportMode.OFFLINE
+                }
+            }
+        }
+    }
+
+    fun toggleDisplaySession(mode: String = DarkDeskProtocol.DISPLAY_ACTION_START_EXTEND) {
+        val currentlyActive = _isDisplayActive.value || _isCanvasOpen.value
+        if (currentlyActive) {
+            minimizeCanvas()
+            return
+        }
+        val state = connectionState.value
+        if (state is ConnectionState.Connected || state is ConnectionState.LocalTestMode) {
+            val safeMode = if (mode in DarkDeskProtocol.VALID_DISPLAY_ACTIONS) mode
+            else DarkDeskProtocol.DISPLAY_ACTION_START_EXTEND
+            client.sendV17Packet(ControlPacket.DisplaySessionControl(action = safeMode))
+            _isDisplayActive.value = true
+            _sessionTransportMode.value = SessionTransportMode.DISPLAY_ACTIVE
+            _isCanvasOpen.value = true
+            pushNotificationDeckNow(force = true)
+        } else {
+            _isHostSheetOpen.value = true
+            Toast.makeText(appContext, "Connect a host first", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun runQuickCommand(rawCommand: String) {
+        val cmd = rawCommand.trim()
+        if (cmd.isEmpty()) return
+        val quickId = "quick_cmd_${System.currentTimeMillis()}"
+        if (connectionState.value !is ConnectionState.Connected && connectionState.value !is ConnectionState.LocalTestMode) {
+            _quickRunExecutionState.value = MacroExecutionState(
+                macroId = quickId,
+                phase = com.example.data.MacroRunPhase.ERROR,
+                exitCode = -1,
+                stderr = "Host offline. Connect first."
+            )
+            return
+        }
+        _quickRunExecutionState.value = MacroExecutionState(
+            macroId = quickId,
+            phase = com.example.data.MacroRunPhase.RUNNING
+        )
+        client.sendV17Packet(
+            ControlPacket.MacroCommandExecute(
+                macroId = cmd,
+                confirmed = true,
+                sourceSurface = "command_deck_quick_run"
+            )
+        )
+        if (connectionState.value is ConnectionState.LocalTestMode) {
+            _quickRunExecutionState.value = MacroExecutionState(
+                macroId = quickId,
+                phase = com.example.data.MacroRunPhase.SUCCESS,
+                exitCode = 0,
+                stdout = "$ $cmd\n(local test mode)",
+                durationMs = 12L
+            )
+        }
     }
 
     fun reopenCanvas() {
@@ -2806,6 +2964,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         NotificationDeckBridge.onToggleLock = null
         NotificationDeckBridge.onRefreshRequested = null
         NotificationDeckBridge.onCycleHostRequested = null
+        NotificationDeckBridge.onExtendScreenRequested = null
         NotificationDeckBridge.onScreenLockChanged = null
         transportGuard.releaseLowLatencyLock()
         sensorHub.releaseAll()

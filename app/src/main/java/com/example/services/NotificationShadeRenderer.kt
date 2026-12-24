@@ -40,6 +40,7 @@ object NotificationDeckBridge {
     @Volatile var onToggleLock: (() -> Unit)? = null
     @Volatile var onRefreshRequested: (() -> Unit)? = null
     @Volatile var onCycleHostRequested: (() -> Unit)? = null
+    @Volatile var onExtendScreenRequested: (() -> Unit)? = null
     @Volatile var onScreenLockChanged: ((isLocked: Boolean) -> Unit)? = null
 
     @Volatile var latestLiveState: NotificationDeckLiveState = NotificationDeckLiveState()
@@ -61,6 +62,7 @@ object NotificationShadeRenderer {
     const val ACTION_TOGGLE_LOCK = "com.darkdesk.NOTIF_DECK_TOGGLE_LOCK"
     const val ACTION_REFRESH = "com.darkdesk.NOTIF_DECK_REFRESH"
     const val ACTION_CYCLE_HOST = "com.darkdesk.NOTIF_DECK_CYCLE_HOST"
+    const val ACTION_EXTEND_SCREEN = "com.darkdesk.NOTIF_DECK_EXTEND_SCREEN"
 
     const val EXTRA_ACTION_ID = "extra_action_id"
     const val EXTRA_SLOT_KEY = "extra_slot_key"
@@ -70,6 +72,7 @@ object NotificationShadeRenderer {
     const val REQ_TOGGLE_LOCK = 1201
     const val REQ_REFRESH = 1202
     const val REQ_CYCLE_HOST = 1203
+    const val REQ_EXTEND_SCREEN = 1204
 
     const val MIN_UPDATE_INTERVAL_MS = 1_000L
 
@@ -80,19 +83,23 @@ object NotificationShadeRenderer {
     private val EXPANDED_STAT_IDS = intArrayOf(R.id.nd_stat_0, R.id.nd_stat_1, R.id.nd_stat_2, R.id.nd_stat_3)
     private val EXPANDED_BTN_IDS = intArrayOf(
         R.id.nd_btn_0, R.id.nd_btn_1, R.id.nd_btn_2, R.id.nd_btn_3,
-        R.id.nd_btn_4, R.id.nd_btn_5, R.id.nd_btn_6, R.id.nd_btn_7
+        R.id.nd_btn_4, R.id.nd_btn_5, R.id.nd_btn_6, R.id.nd_btn_7,
+        R.id.nd_btn_8, R.id.nd_btn_9, R.id.nd_btn_10, R.id.nd_btn_11
     )
     private val EXPANDED_ICON_IDS = intArrayOf(
         R.id.nd_icon_0, R.id.nd_icon_1, R.id.nd_icon_2, R.id.nd_icon_3,
-        R.id.nd_icon_4, R.id.nd_icon_5, R.id.nd_icon_6, R.id.nd_icon_7
+        R.id.nd_icon_4, R.id.nd_icon_5, R.id.nd_icon_6, R.id.nd_icon_7,
+        R.id.nd_icon_8, R.id.nd_icon_9, R.id.nd_icon_10, R.id.nd_icon_11
     )
     private val EXPANDED_LABEL_IDS = intArrayOf(
         R.id.nd_label_0, R.id.nd_label_1, R.id.nd_label_2, R.id.nd_label_3,
-        R.id.nd_label_4, R.id.nd_label_5, R.id.nd_label_6, R.id.nd_label_7
+        R.id.nd_label_4, R.id.nd_label_5, R.id.nd_label_6, R.id.nd_label_7,
+        R.id.nd_label_8, R.id.nd_label_9, R.id.nd_label_10, R.id.nd_label_11
     )
     private val EXPANDED_BADGE_IDS = intArrayOf(
         R.id.nd_badge_0, R.id.nd_badge_1, R.id.nd_badge_2, R.id.nd_badge_3,
-        R.id.nd_badge_4, R.id.nd_badge_5, R.id.nd_badge_6, R.id.nd_badge_7
+        R.id.nd_badge_4, R.id.nd_badge_5, R.id.nd_badge_6, R.id.nd_badge_7,
+        R.id.nd_badge_8, R.id.nd_badge_9, R.id.nd_badge_10, R.id.nd_badge_11
     )
 
     @Volatile private var lastPostedAtMs: Long = 0L
@@ -354,12 +361,21 @@ object NotificationShadeRenderer {
             R.id.nd_grid_row_1,
             if (!statsOnly && rows > 1) View.VISIBLE else View.GONE
         )
+        rv.setViewVisibility(
+            R.id.nd_grid_row_2,
+            if (!statsOnly && rows > 2) View.VISIBLE else View.GONE
+        )
 
         val shapeRes = shapeDrawableFor(config.buttonShape)
         val slots = config.effectiveExpandedSlots()
+        val labelTextSizeSp = when (config.buttonDensity) {
+            com.example.data.ShadeButtonDensity.COMPACT -> 9f
+            com.example.data.ShadeButtonDensity.STANDARD -> 10f
+            com.example.data.ShadeButtonDensity.LARGE -> 11f
+        }
 
         if (!statsOnly) {
-            for (r in 0 until 2) {
+            for (r in 0 until 3) {
                 for (c in 0 until 4) {
                     val xmlIndex = r * 4 + c
                     val containerId = EXPANDED_BTN_IDS[xmlIndex]
@@ -387,6 +403,7 @@ object NotificationShadeRenderer {
 
                     if (config.showLabels) {
                         rv.setViewVisibility(EXPANDED_LABEL_IDS[xmlIndex], View.VISIBLE)
+                        rv.setTextViewTextSize(EXPANDED_LABEL_IDS[xmlIndex], android.util.TypedValue.COMPLEX_UNIT_SP, labelTextSizeSp)
                         rv.setTextViewText(
                             EXPANDED_LABEL_IDS[xmlIndex],
                             if (restricted) "Locked" else action.shortLabel
@@ -419,13 +436,28 @@ object NotificationShadeRenderer {
         }
         rv.setImageViewResource(R.id.nd_footer_dot, footerDot)
         val hostLabel = if (liveState.hostName.isNotBlank()) {
-            val suffix = if (liveState.pairedHostCount > 1) " ▾" else ""
-            "${liveState.hostName}$suffix"
+            val modeSuffix = if (liveState.transportLabel.isNotBlank()) " · ${liveState.transportLabel}" else ""
+            val cycleSuffix = if (liveState.pairedHostCount > 1) " ▾" else ""
+            "${liveState.hostName}$modeSuffix$cycleSuffix"
         } else {
             AppVersion.APP_FULL_TITLE
         }
         rv.setTextViewText(R.id.nd_footer_host_label, hostLabel)
         rv.setOnClickPendingIntent(R.id.nd_footer_host, footerPendingIntent(context, ACTION_CYCLE_HOST, REQ_CYCLE_HOST))
+
+        rv.setInt(
+            R.id.nd_footer_screen_icon,
+            "setColorFilter",
+            ContextCompat.getColor(
+                context,
+                if (liveState.isDisplayActive) R.color.notif_deck_accent_content else R.color.notif_deck_text_primary
+            )
+        )
+        rv.setTextViewText(
+            R.id.nd_footer_screen_text,
+            if (liveState.isDisplayActive) "Live" else "Screen"
+        )
+        rv.setOnClickPendingIntent(R.id.nd_footer_screen, footerPendingIntent(context, ACTION_EXTEND_SCREEN, REQ_EXTEND_SCREEN))
 
         rv.setImageViewResource(
             R.id.nd_footer_lock_icon,

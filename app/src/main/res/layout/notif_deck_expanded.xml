@@ -122,8 +122,8 @@
     <LinearLayout
         android:id="@+id/nd_grid_row_0"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginBottom="5dp"
+        android:layout_height="48dp"
+        android:layout_marginBottom="4dp"
         android:orientation="horizontal">
 
         <RelativeLayout
@@ -338,8 +338,8 @@
     <LinearLayout
         android:id="@+id/nd_grid_row_1"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginBottom="6dp"
+        android:layout_height="48dp"
+        android:layout_marginBottom="4dp"
         android:orientation="horizontal">
 
         <RelativeLayout
@@ -550,7 +550,223 @@
         </RelativeLayout>
     </LinearLayout>
 
-    <!-- Footer Bar: Host Switcher · Lock/Unlock · Refresh -->
+    <!-- Row 4: Mega Action Matrix Row 3 (slots 8..11) -->
+    <LinearLayout
+        android:id="@+id/nd_grid_row_2"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginBottom="6dp"
+        android:orientation="horizontal">
+
+        <RelativeLayout
+            android:id="@+id/nd_btn_8"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_notif_btn_squircle"
+            android:clickable="true"
+            android:focusable="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/nd_icon_8"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:contentDescription="Slot 9"
+                    android:src="@drawable/ic_nd_terminal" />
+
+                <TextView
+                    android:id="@+id/nd_label_8"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="Git"
+                    android:textColor="@color/notif_deck_text_primary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/nd_badge_8"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentTop="true"
+                android:layout_alignParentEnd="true"
+                android:paddingTop="2dp"
+                android:paddingEnd="5dp"
+                android:textColor="@color/notif_deck_locked"
+                android:textSize="9sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </RelativeLayout>
+
+        <RelativeLayout
+            android:id="@+id/nd_btn_9"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_notif_btn_squircle"
+            android:clickable="true"
+            android:focusable="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/nd_icon_9"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:contentDescription="Slot 10"
+                    android:src="@drawable/ic_nd_terminal" />
+
+                <TextView
+                    android:id="@+id/nd_label_9"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="Docker"
+                    android:textColor="@color/notif_deck_text_primary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/nd_badge_9"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentTop="true"
+                android:layout_alignParentEnd="true"
+                android:paddingTop="2dp"
+                android:paddingEnd="5dp"
+                android:textColor="@color/notif_deck_locked"
+                android:textSize="9sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </RelativeLayout>
+
+        <RelativeLayout
+            android:id="@+id/nd_btn_10"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_notif_btn_squircle"
+            android:clickable="true"
+            android:focusable="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/nd_icon_10"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:contentDescription="Slot 11"
+                    android:src="@drawable/ic_nd_focus" />
+
+                <TextView
+                    android:id="@+id/nd_label_10"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="Focus"
+                    android:textColor="@color/notif_deck_text_primary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/nd_badge_10"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentTop="true"
+                android:layout_alignParentEnd="true"
+                android:paddingTop="2dp"
+                android:paddingEnd="5dp"
+                android:textColor="@color/notif_deck_locked"
+                android:textSize="9sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </RelativeLayout>
+
+        <RelativeLayout
+            android:id="@+id/nd_btn_11"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_notif_btn_squircle"
+            android:clickable="true"
+            android:focusable="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/nd_icon_11"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:contentDescription="Slot 12"
+                    android:src="@drawable/ic_nd_bolt" />
+
+                <TextView
+                    android:id="@+id/nd_label_11"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="Build"
+                    android:textColor="@color/notif_deck_text_primary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/nd_badge_11"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentTop="true"
+                android:layout_alignParentEnd="true"
+                android:paddingTop="2dp"
+                android:paddingEnd="5dp"
+                android:textColor="@color/notif_deck_locked"
+                android:textSize="9sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </RelativeLayout>
+    </LinearLayout>
+
+    <!-- Quick Mode Footer Bar: Host Switcher · Screen · Lock · Refresh -->
     <LinearLayout
         android:id="@+id/nd_footer_row"
         android:layout_width="match_parent"
@@ -562,15 +778,15 @@
             android:id="@+id/nd_footer_host"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
             android:background="@drawable/bg_notif_stat_pill"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp">
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
 
             <ImageView
                 android:id="@+id/nd_footer_dot"
@@ -583,13 +799,45 @@
                 android:id="@+id/nd_footer_host_label"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="DarkDesk v2.0"
+                android:text="DarkDesk v2.3.1"
                 android:textColor="@color/notif_deck_text_primary"
-                android:textSize="11sp"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/nd_footer_screen"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/bg_notif_stat_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:id="@+id/nd_footer_screen_icon"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:contentDescription="Extend Screen"
+                android:src="@drawable/ic_nd_display" />
+
+            <TextView
+                android:id="@+id/nd_footer_screen_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:maxLines="1"
+                android:text="Screen"
+                android:textColor="@color/notif_deck_text_primary"
+                android:textSize="10sp"
                 android:textStyle="bold" />
         </LinearLayout>
 

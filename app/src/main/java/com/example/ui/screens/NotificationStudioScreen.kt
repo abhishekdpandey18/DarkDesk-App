@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.DarkDeskViewModel
 import com.example.data.ShadeActionCatalog
+import com.example.data.ShadeButtonDensity
 import com.example.data.ShadeButtonShape
 import com.example.data.ShadeGridLayout
 import com.example.data.ShadeLockMode
@@ -262,6 +263,14 @@ fun NotificationStudioScreen(
                         selected = config.gridLayout,
                         labelOf = { it.label },
                         onSelect = { layout -> viewModel.updateNotificationDeckConfig { it.copy(gridLayout = layout, activePresetId = "custom") } }
+                    )
+                    OneUiGroupDivider(hasLeadingIcon = false)
+                    StudioChipSection(
+                        title = "Button Density",
+                        items = ShadeButtonDensity.entries,
+                        selected = config.buttonDensity,
+                        labelOf = { it.label },
+                        onSelect = { density -> viewModel.updateNotificationDeckConfig { it.copy(buttonDensity = density) } }
                     )
                     OneUiGroupDivider(hasLeadingIcon = false)
                     OneUiSwitchRow(

@@ -36,9 +36,10 @@ object DarkDeskProtocol {
     const val USB_LOOPBACK_HOST: String = "127.0.0.1"
     const val MDNS_SERVICE_TYPE: String = "_darkdesk._tcp."
 
-    // Canonical v2.1 Handshake (0x00)
+    // Canonical v2.1 / v2.3 Handshake (0x00)
     const val TYPE_CANONICAL_HANDSHAKE: Byte = 0x00
     const val SESSION_MODE_CONTROL_ONLY: String = "CONTROL_ONLY"
+    const val SESSION_MODE_CONTROL_FIRST: String = "CONTROL_FIRST"
     const val SESSION_MODE_DISPLAY_ACTIVE: String = "DISPLAY_ACTIVE"
 
     // Control packet types (v1.0–v1.3)
@@ -354,6 +355,31 @@ object DarkDeskProtocol {
         )
     }
 
+    fun buildV23Handshake(
+        platform: String = "android",
+        sessionMode: String = SESSION_MODE_CONTROL_FIRST,
+        capabilities: List<String> = AppVersion.V23_CANONICAL_CAPABILITIES,
+        deviceId: String = "",
+        deviceName: String = "",
+        pin: String = ""
+    ): ControlPacket.CanonicalHandshake {
+        val safeMode = when (sessionMode) {
+            SESSION_MODE_DISPLAY_ACTIVE -> SESSION_MODE_DISPLAY_ACTIVE
+            SESSION_MODE_CONTROL_ONLY -> SESSION_MODE_CONTROL_ONLY
+            else -> SESSION_MODE_CONTROL_FIRST
+        }
+        return ControlPacket.CanonicalHandshake(
+            version = AppVersion.CLIENT_VERSION_NUMBER,
+            protocolVersion = AppVersion.PROTOCOL_VERSION,
+            platform = platform,
+            sessionMode = safeMode,
+            capabilities = capabilities,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            pin = pin
+        )
+    }
+
     fun buildV21Handshake(
         platform: String = "android",
         sessionMode: String = SESSION_MODE_CONTROL_ONLY,
@@ -368,8 +394,8 @@ object DarkDeskProtocol {
             SESSION_MODE_CONTROL_ONLY
         }
         return ControlPacket.CanonicalHandshake(
-            version = PROTOCOL_VERSION,
-            protocolVersion = PROTOCOL_VERSION,
+            version = "2.1",
+            protocolVersion = "2.1",
             platform = platform,
             sessionMode = safeMode,
             capabilities = capabilities,

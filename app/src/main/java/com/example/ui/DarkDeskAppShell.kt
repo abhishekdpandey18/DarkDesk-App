@@ -63,16 +63,23 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppVersion
 import com.example.DarkDeskViewModel
+import com.example.data.UnifiedMacro
+import com.example.network.ConnectionState
 import com.example.ui.components.AppLockOverlay
 import com.example.ui.components.FindPhoneOverlay
+import com.example.ui.components.HostConnectionSheet
+import com.example.ui.components.MacroOutputSheet
 import com.example.ui.components.OnboardingWizard
 import com.example.ui.components.PairingVerifyDialog
+import com.example.ui.components.QrPairingDialog
+import com.example.ui.components.QuickRunCommandSheet
 import com.example.ui.components.ScreenLampOverlay
 import com.example.ui.components.ShareTargetSheet
+import com.example.ui.components.UnifiedMacroEditorDialog
 import com.example.ui.components.V17HubSheetHost
 import com.example.ui.components.VersionPill
+import com.example.ui.screens.CommandDeckHomeScreen
 import com.example.ui.screens.CompanionScreen
-import com.example.ui.screens.ConnectScreen
 import com.example.ui.screens.DisplayCanvasScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.MacrosScreen
@@ -87,7 +94,7 @@ enum class DarkDeskTab(
     val activeIcon: ImageVector,
     val inactiveIcon: ImageVector
 ) {
-    CONNECT("connect", "Connect", Icons.Rounded.CastConnected, Icons.Outlined.CastConnected),
+    COMMAND_DECK("command_deck", "Deck", Icons.Rounded.CastConnected, Icons.Outlined.CastConnected),
     COMPANION("companion", "Companion", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
     MACROS("macros", "Macros", Icons.Rounded.Bolt, Icons.Outlined.Bolt),
     FILES("files", "Files", Icons.Rounded.Folder, Icons.Outlined.Folder),
@@ -99,14 +106,31 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
     val isCanvasOpen by viewModel.isCanvasOpen.collectAsStateWithLifecycle()
     val isPresenterOpen by viewModel.isPresenterOpen.collectAsStateWithLifecycle()
     val isNotificationStudioOpen by viewModel.isNotificationStudioOpen.collectAsStateWithLifecycle()
+    val isHostSheetOpen by viewModel.isHostSheetOpen.collectAsStateWithLifecycle()
     val findPhoneActive by viewModel.findPhoneActive.collectAsStateWithLifecycle()
     val pendingPairing by viewModel.pendingPairing.collectAsStateWithLifecycle()
     val pendingShare by viewModel.pendingShareItem.collectAsStateWithLifecycle()
     val trustedHosts by viewModel.trustedHosts.collectAsStateWithLifecycle()
+    val discoveredHosts by viewModel.discoveredHosts.collectAsStateWithLifecycle()
+    val hostLatencies by viewModel.hostLatencies.collectAsStateWithLifecycle()
+    val isUsbReady by viewModel.isUsbTunnelReady.collectAsStateWithLifecycle()
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val transportMode by viewModel.sessionTransportMode.collectAsStateWithLifecycle()
+    val activeHostId by viewModel.activeHostId.collectAsStateWithLifecycle()
+    val lastManualIp by viewModel.lastManualIp.collectAsStateWithLifecycle()
+    val lastManualPort by viewModel.lastManualPort.collectAsStateWithLifecycle()
+    val quickRunState by viewModel.quickRunExecutionState.collectAsStateWithLifecycle()
+    val macroExecStates by viewModel.macroExecutionStates.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val v17State by viewModel.v17State.collectAsStateWithLifecycle()
     val pendingTab by viewModel.pendingTabSwitch.collectAsStateWithLifecycle()
-    var currentTab by rememberSaveable { mutableStateOf(DarkDeskTab.CONNECT) }
+    var currentTab by rememberSaveable { mutableStateOf(DarkDeskTab.COMMAND_DECK) }
+    var showQrDialog by rememberSaveable { mutableStateOf(false) }
+    var showQuickRunSheet by rememberSaveable { mutableStateOf(false) }
+    var editingMacro by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<UnifiedMacro?>(null) }
+    var showNewMacroEditor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var outputMacro by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<UnifiedMacro?>(null) }
 
     LaunchedEffect(pendingTab) {
         val idx = pendingTab ?: return@LaunchedEffect
@@ -132,13 +156,27 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
                         OneUiSidebarRail(currentTab = currentTab, onSelectTab = { currentTab = it })
                         VerticalDivider(thickness = 1.dp, color = DarkDeskThemeTokens.colors.borderDivider.copy(alpha = 0.6f))
                         Box(modifier = Modifier.weight(1f)) {
-                            TabContent(currentTab = currentTab, viewModel = viewModel)
+                            TabContent(
+                                currentTab = currentTab,
+                                viewModel = viewModel,
+                                onEditMacro = { editingMacro = it },
+                                onNewMacro = { showNewMacroEditor = true },
+                                onViewOutput = { outputMacro = it },
+                                onOpenQuickRun = { showQuickRunSheet = true }
+                            )
                         }
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Box(modifier = Modifier.weight(1f)) {
-                            TabContent(currentTab = currentTab, viewModel = viewModel)
+                            TabContent(
+                                currentTab = currentTab,
+                                viewModel = viewModel,
+                                onEditMacro = { editingMacro = it },
+                                onNewMacro = { showNewMacroEditor = true },
+                                onViewOutput = { outputMacro = it },
+                                onOpenQuickRun = { showQuickRunSheet = true }
+                            )
                         }
                         OneUiBottomNavBar(
                             currentTab = currentTab,
@@ -180,12 +218,84 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
             ScreenLampOverlay(onDismiss = { viewModel.toggleScreenLamp(false) })
         }
 
+        if (isHostSheetOpen) {
+            HostConnectionSheet(
+                connectionState = connectionState,
+                transportMode = transportMode,
+                discoveredHosts = discoveredHosts,
+                trustedHosts = trustedHosts,
+                hostLatencies = hostLatencies,
+                isUsbTunnelReady = isUsbReady,
+                isScanning = isScanning,
+                lastManualIp = lastManualIp,
+                lastManualPort = lastManualPort,
+                onAutoConnect = { viewModel.runUnifiedAutoConnect() },
+                onRescan = { viewModel.refreshDiscoveryAndUsb() },
+                onConnectUsb = { viewModel.connectHost(com.example.network.DiscoveredHost(id = "usb_tunnel", name = "USB Host", ipAddress = com.example.network.DarkDeskProtocol.USB_LOOPBACK_HOST, connectionMode = com.example.network.ConnectionMode.USB), openCanvas = false) },
+                onConnectHost = { host -> viewModel.connectHost(host, openCanvas = false) },
+                onConnectTrusted = { trusted -> viewModel.connectTrustedHost(trusted) },
+                onRemoveTrusted = { id -> viewModel.removeTrustedHost(id) },
+                onConnectManual = { ip, port -> viewModel.connectManual(ip, port, "1920x1080") },
+                onDisconnect = {
+                    val id = activeHostId ?: (connectionState as? ConnectionState.Connected)?.host?.id
+                    if (id != null) viewModel.disconnectHost(id)
+                },
+                onOpenQrScanner = { showQrDialog = true },
+                onDismiss = { viewModel.closeHostSheet() }
+            )
+        }
+
+        if (showQrDialog) {
+            QrPairingDialog(
+                onDismiss = { showQrDialog = false },
+                onPaired = { payload ->
+                    showQrDialog = false
+                    viewModel.connectFromQr(payload)
+                }
+            )
+        }
+
+        if (showNewMacroEditor || editingMacro != null) {
+            UnifiedMacroEditorDialog(
+                existing = editingMacro,
+                onDismiss = {
+                    showNewMacroEditor = false
+                    editingMacro = null
+                },
+                onSave = { saved ->
+                    viewModel.saveUnifiedMacro(saved)
+                    showNewMacroEditor = false
+                    editingMacro = null
+                }
+            )
+        }
+
+        outputMacro?.let { target ->
+            MacroOutputSheet(
+                macro = target,
+                executionState = macroExecStates[target.id],
+                onCopy = { text -> viewModel.copyTextToClipboard("Macro output", text) },
+                onRerun = { viewModel.executeUnifiedMacro(target, confirmed = true, sourceSurface = "command_deck") },
+                onDismiss = { outputMacro = null }
+            )
+        }
+
+        if (showQuickRunSheet) {
+            QuickRunCommandSheet(
+                executionState = quickRunState,
+                isConnected = connectionState is ConnectionState.Connected || connectionState is ConnectionState.LocalTestMode,
+                onRunCommand = { cmd -> viewModel.runQuickCommand(cmd) },
+                onCopy = { text -> viewModel.copyTextToClipboard("Command output", text) },
+                onDismiss = { showQuickRunSheet = false }
+            )
+        }
+
         if (!settings.onboardingCompleted) {
             OnboardingWizard(
                 settings = settings,
                 onSelectTheme = { mode -> viewModel.updateSettings { it.copy(themeMode = mode) } },
                 onSelectAccent = { preset -> viewModel.updateSettings { it.copy(accentPreset = preset, customAccentHex = "") } },
-                onOpenQrScan = { currentTab = DarkDeskTab.CONNECT },
+                onOpenQrScan = { showQrDialog = true },
                 onConnectUsb = { viewModel.connectUsb() },
                 onComplete = { viewModel.completeOnboarding() }
             )
@@ -198,14 +308,47 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
 }
 
 @Composable
-private fun TabContent(currentTab: DarkDeskTab, viewModel: DarkDeskViewModel) {
+private fun TabContent(
+    currentTab: DarkDeskTab,
+    viewModel: DarkDeskViewModel,
+    onEditMacro: (UnifiedMacro) -> Unit,
+    onNewMacro: () -> Unit,
+    onViewOutput: (UnifiedMacro) -> Unit,
+    onOpenQuickRun: () -> Unit
+) {
+    val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val transportMode by viewModel.sessionTransportMode.collectAsStateWithLifecycle()
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    val sysStats by viewModel.systemStats.collectAsStateWithLifecycle()
+    val macros by viewModel.unifiedMacros.collectAsStateWithLifecycle()
+    val execStates by viewModel.macroExecutionStates.collectAsStateWithLifecycle()
+    val isDisplayActive by viewModel.isDisplayActive.collectAsStateWithLifecycle()
+
     AnimatedContent(
         targetState = currentTab,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "darkdesk_tab_switch"
     ) { tab ->
         when (tab) {
-            DarkDeskTab.CONNECT -> ConnectScreen(viewModel = viewModel)
+            DarkDeskTab.COMMAND_DECK -> CommandDeckHomeScreen(
+                connectionState = connectionState,
+                transportMode = transportMode,
+                telemetry = telemetry,
+                cpuPercent = sysStats?.cpu?.toInt(),
+                ramPercent = sysStats?.ramPercent?.toInt(),
+                macros = macros,
+                executionStates = execStates,
+                isDisplayActive = isDisplayActive,
+                onOpenHostSheet = { viewModel.openHostSheet() },
+                onToggleScreen = { viewModel.toggleDisplaySession() },
+                onExecuteMacro = { macro, confirmed ->
+                    viewModel.executeUnifiedMacro(macro, confirmed = confirmed, sourceSurface = "command_deck")
+                },
+                onEditMacro = onEditMacro,
+                onNewMacro = onNewMacro,
+                onViewOutput = onViewOutput,
+                onOpenQuickRun = onOpenQuickRun
+            )
             DarkDeskTab.COMPANION -> CompanionScreen(viewModel = viewModel)
             DarkDeskTab.MACROS -> MacrosScreen(viewModel = viewModel)
             DarkDeskTab.FILES -> FilesScreen(viewModel = viewModel)

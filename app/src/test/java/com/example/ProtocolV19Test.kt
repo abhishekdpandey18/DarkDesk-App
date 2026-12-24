@@ -88,6 +88,6 @@ class ProtocolV19Test {
         assertEquals("LocalNew", merged.first { it.id == "m2" }.label)
         assertEquals("Added", merged.first { it.id == "m3" }.label)
         assertFalse(merged.first { it.id == "m1" }.pendingHostApproval)
-        assertTrue(AppVersion.PROTOCOL_VERSION == "2.1")
+        assertTrue(AppVersion.PROTOCOL_VERSION == "2.3")
     }
 }

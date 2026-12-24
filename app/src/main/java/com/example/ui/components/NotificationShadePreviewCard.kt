@@ -377,10 +377,15 @@ fun NotificationShadePreviewCard(
                                         val slotKey = "e_$idx"
                                         val fb = liveState.slotFeedback[slotKey]
 
+                                        val buttonHeight = when (config.buttonDensity) {
+                                            com.example.data.ShadeButtonDensity.COMPACT -> 44.dp
+                                            com.example.data.ShadeButtonDensity.STANDARD -> 52.dp
+                                            com.example.data.ShadeButtonDensity.LARGE -> 60.dp
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(54.dp)
+                                                .height(buttonHeight)
                                                 .clip(shape)
                                                 .background(btnBg)
                                                 .border(1.dp, btnBorder, shape)
@@ -461,11 +466,43 @@ fun NotificationShadePreviewCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = liveState.hostName.ifBlank { AppVersion.APP_FULL_TITLE },
+                                text = if (liveState.hostName.isNotBlank()) {
+                                    val t = if (liveState.transportLabel.isNotBlank()) " · ${liveState.transportLabel}" else ""
+                                    "${liveState.hostName}$t"
+                                } else {
+                                    AppVersion.APP_FULL_TITLE
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = c.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 30.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (liveState.isDisplayActive) c.accentSoft else pillBg)
+                                .border(
+                                    1.dp,
+                                    if (liveState.isDisplayActive) c.accentContent.copy(alpha = 0.6f) else pillBorder,
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DesktopWindows,
+                                contentDescription = "Extend screen",
+                                tint = if (liveState.isDisplayActive) c.accentContent else c.textPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (liveState.isDisplayActive) "Live" else "Screen",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = if (liveState.isDisplayActive) c.accentContent else c.textPrimary
                             )
                         }
 

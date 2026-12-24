@@ -399,6 +399,15 @@ fun SettingsScreen(viewModel: DarkDeskViewModel) {
                     onCheckedChange = { enabled -> viewModel.updateSettings { it.copy(autoReconnect = enabled) } }
                 )
                 OneUiGroupDivider(hasLeadingIcon = true)
+                val autoConnectLaunch by viewModel.autoConnectOnLaunch.collectAsStateWithLifecycle()
+                OneUiSwitchRow(
+                    title = "Auto-Connect",
+                    subtitle = if (autoConnectLaunch) "On Launch" else "Manual",
+                    leadingIcon = Icons.Rounded.Refresh,
+                    checked = autoConnectLaunch,
+                    onCheckedChange = { enabled -> viewModel.setAutoConnectOnLaunch(enabled) }
+                )
+                OneUiGroupDivider(hasLeadingIcon = true)
                 OneUiSwitchRow(
                     title = "Auto-USB",
                     leadingIcon = Icons.Rounded.Usb,

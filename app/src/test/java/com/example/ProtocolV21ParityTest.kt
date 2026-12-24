@@ -47,12 +47,12 @@ class ProtocolV21ParityTest {
     @Test
     fun `v22 branding single source of truth matches host contract`() {
         assertEquals("DarkDesk", AppVersion.APP_NAME)
-        assertEquals("v2.2.3", AppVersion.APP_VERSION)
-        assertEquals("DarkDesk v2.2.3", AppVersion.APP_FULL_TITLE)
-        assertEquals("DarkDesk v2.2.3 (Android App)", AppVersion.APP_ABOUT_TITLE)
-        assertEquals("2.2.3", AppVersion.CLIENT_VERSION_NUMBER)
-        assertEquals("2.1", AppVersion.PROTOCOL_VERSION)
-        assertEquals("Protocol v2.1", AppVersion.PROTOCOL_LABEL)
+        assertEquals("v2.3.1", AppVersion.APP_VERSION)
+        assertEquals("DarkDesk v2.3.1", AppVersion.APP_FULL_TITLE)
+        assertEquals("DarkDesk v2.3.1 (Android App)", AppVersion.APP_ABOUT_TITLE)
+        assertEquals("2.3.1", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("2.3", AppVersion.PROTOCOL_VERSION)
+        assertEquals("Protocol v2.3", AppVersion.PROTOCOL_LABEL)
         assertEquals("7a4d2b10-5901-4d61-b2c8-000000002100", AppVersion.BLE_PROXIMITY_SERVICE_UUID)
         assertEquals(5904, AppVersion.BEACON_UDP_PORT)
         assertEquals(
@@ -208,7 +208,7 @@ class ProtocolV21ParityTest {
             val manifest = bmSrc.exportBundleToFile(bundleFile)
 
             assertTrue(bundleFile.exists())
-            assertTrue(bundleFile.name.endsWith("_v2.2.3.darkdesk"))
+            assertTrue(bundleFile.name.endsWith("_v2.3.1.darkdesk"))
             assertEquals("2.1", manifest.schemaVersion)
             assertEquals("android", manifest.sourcePlatform)
             assertEquals(1, manifest.macroCount)

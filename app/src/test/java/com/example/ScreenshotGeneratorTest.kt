@@ -103,7 +103,7 @@ class ScreenshotGeneratorTest {
             }
 
             // 1. Connect (AMOLED Dark)
-            composeRule.onNodeWithTag("bottom_tab_connect").performClick()
+            composeRule.onNodeWithTag("bottom_tab_command_deck").performClick()
             capture("01-connect-dark.png")
 
             // 2. Connect (One UI 7 Light)

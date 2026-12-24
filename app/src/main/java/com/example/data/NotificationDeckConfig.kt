@@ -11,13 +11,26 @@ enum class ShadeGridLayout(
     GRID_1X3("1x3", "1×3", 1, 3),
     GRID_1X4("1x4", "1×4", 1, 4),
     GRID_2X3("2x3", "2×3", 2, 3),
-    GRID_2X4("2x4", "2×4", 2, 4);
+    GRID_2X4("2x4", "2×4", 2, 4),
+    GRID_3X3("3x3", "3×3", 3, 3),
+    GRID_3X4("3x4", "3×4", 3, 4);
 
     val capacity: Int get() = rows * cols
 
     companion object {
         fun fromId(raw: String?): ShadeGridLayout =
-            entries.firstOrNull { it.id == raw } ?: GRID_2X3
+            entries.firstOrNull { it.id == raw } ?: GRID_3X4
+    }
+}
+
+enum class ShadeButtonDensity(val id: String, val label: String) {
+    COMPACT("compact", "Compact"),
+    STANDARD("standard", "Standard"),
+    LARGE("large", "Large");
+
+    companion object {
+        fun fromId(raw: String?): ShadeButtonDensity =
+            entries.firstOrNull { it.id == raw } ?: STANDARD
     }
 }
 
@@ -276,7 +289,8 @@ data class NotificationDeckConfig(
     val persistent: Boolean = true,
     val autoShowOnConnect: Boolean = true,
     val collapsedCount: Int = 3,
-    val gridLayout: ShadeGridLayout = ShadeGridLayout.GRID_2X3,
+    val gridLayout: ShadeGridLayout = ShadeGridLayout.GRID_3X4,
+    val buttonDensity: ShadeButtonDensity = ShadeButtonDensity.STANDARD,
     val showLabels: Boolean = true,
     val buttonShape: ShadeButtonShape = ShadeButtonShape.SQUIRCLE,
     val tintMode: ShadeTintMode = ShadeTintMode.PER_BUTTON,
@@ -295,9 +309,9 @@ data class NotificationDeckConfig(
     val lastUnlockedAtMs: Long = 0L,
     val collapsedSlots: List<String> = ShadePreset.DEVELOPER.collapsedSlots,
     val expandedSlots: List<String> = listOf(
-        "lock_pc", "mute_audio", "play_pause",
-        "extend_display", "clip_to_pc", "panic_lock",
-        "pc_screenshot", "mute_mic"
+        "lock_pc", "mute_audio", "play_pause", "extend_display",
+        "clip_to_pc", "terminal_macro", "pc_screenshot", "mute_mic",
+        "git_macro", "docker_macro", "focus_mode", "panic_lock"
     ),
     val activePresetId: String = "custom"
 ) {
@@ -336,7 +350,9 @@ data class NotificationDeckLiveState(
     val armedAtMs: Long = 0L,
     val lastFeedbackAtMs: Long = 0L,
     val activeHostIndex: Int = 0,
-    val pairedHostCount: Int = 0
+    val pairedHostCount: Int = 0,
+    val transportLabel: String = "",
+    val isDisplayActive: Boolean = false
 ) {
     fun formatStat(metric: ShadeStatMetric): String = when (metric) {
         ShadeStatMetric.CPU -> cpuPercent?.let { "CPU $it%" } ?: metric.placeholder
@@ -372,6 +388,7 @@ object NotificationDeckCodec {
             append("\"auto_show\":").append(config.autoShowOnConnect).append(',')
             append("\"collapsed_count\":").append(config.collapsedCount.coerceIn(0, 3)).append(',')
             append("\"grid_layout\":\"").append(config.gridLayout.id).append("\",")
+            append("\"button_density\":\"").append(config.buttonDensity.id).append("\",")
             append("\"show_labels\":").append(config.showLabels).append(',')
             append("\"button_shape\":\"").append(config.buttonShape.id).append("\",")
             append("\"tint_mode\":\"").append(config.tintMode.id).append("\",")
@@ -414,7 +431,7 @@ object NotificationDeckCodec {
             ?.split(",")
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
-            ?.take(8)
+            ?.take(12)
             ?.ifEmpty { null }
             ?: NotificationDeckConfig().expandedSlots
 
@@ -424,6 +441,7 @@ object NotificationDeckCodec {
             autoShowOnConnect = m["auto_show"] as? Boolean ?: true,
             collapsedCount = ((m["collapsed_count"] as? Number)?.toInt() ?: 3).coerceIn(0, 3),
             gridLayout = ShadeGridLayout.fromId(m["grid_layout"]?.toString()),
+            buttonDensity = ShadeButtonDensity.fromId(m["button_density"]?.toString()),
             showLabels = m["show_labels"] as? Boolean ?: true,
             buttonShape = ShadeButtonShape.fromId(m["button_shape"]?.toString()),
             tintMode = ShadeTintMode.fromId(m["tint_mode"]?.toString()),

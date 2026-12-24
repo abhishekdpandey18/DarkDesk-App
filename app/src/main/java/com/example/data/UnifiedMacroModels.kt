@@ -28,6 +28,17 @@ enum class MacroOutputMode(val id: String, val label: String) {
     }
 }
 
+enum class MacroCardSpan(val id: String, val label: String, val colSpan: Int, val rowSpan: Int) {
+    ONE_BY_ONE("1x1", "1×1", 1, 1),
+    TWO_BY_ONE("2x1", "2×1", 2, 1),
+    TWO_BY_TWO("2x2", "2×2", 2, 2);
+
+    companion object {
+        fun fromId(id: String?): MacroCardSpan =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: ONE_BY_ONE
+    }
+}
+
 enum class MacroRunPhase {
     IDLE,
     RUNNING,
@@ -81,11 +92,27 @@ data class UnifiedMacro(
     val showInEdgeBar: Boolean = true,
     val showInWidget: Boolean = false,
     val qsSlot: Int = 0, // 0 = unassigned, 1..4 = Quick Settings tile slot
+    // v2.3.1 Command Deck customization
+    val category: String = "System",
+    val span: MacroCardSpan = MacroCardSpan.ONE_BY_ONE,
+    val badgeOverride: String = "",
+    val emoji: String = "",
+    val borderGlow: Boolean = false,
+    val hapticStrength: Int = 1, // 0 = Off, 1 = Soft, 2 = Strong
     // Sync metadata
     val order: Int = 0,
     val updatedAtMs: Long = System.currentTimeMillis(),
     val pendingHostApproval: Boolean = false
 ) {
+    val displayBadge: String
+        get() = badgeOverride.trim().uppercase().ifBlank {
+            when {
+                type == MacroActionType.KEY_CHORD -> "KEY"
+                scriptPath.isNotBlank() -> "SH"
+                else -> "CMD"
+            }
+        }.take(4)
+
     val detailSubtitle: String
         get() = when (type) {
             MacroActionType.KEY_CHORD -> keyChord.ifBlank { "KEY" }
@@ -118,14 +145,22 @@ object UnifiedMacroPresets {
         "undo", "copy", "paste", "screenshot", "mute", "bolt"
     )
 
+    val defaultCategories: List<String> = listOf(
+        "All", "Scripts", "System", "DevOps", "Media"
+    )
+
     val oneUiSwatches: List<Pair<String, String>> = listOf(
-        "Blue" to "#3E91FF",
-        "Green" to "#00E676",
         "Cyan" to "#00E5FF",
+        "Blue" to "#3E91FF",
+        "Indigo" to "#6366F1",
         "Purple" to "#B388FF",
-        "Amber" to "#FFB300",
-        "Coral" to "#FF5252",
         "Pink" to "#FF4081",
+        "Coral" to "#FF5252",
+        "Orange" to "#FF8A3D",
+        "Amber" to "#FFB300",
+        "Lime" to "#AEEA00",
+        "Green" to "#00E676",
+        "Teal" to "#1DE9B6",
         "Slate" to "#9A9AA2"
     )
 
@@ -143,6 +178,7 @@ object UnifiedMacroPresets {
             showInEdgeBar = true,
             showInWidget = true,
             qsSlot = 1,
+            category = "System",
             order = 0
         ),
         UnifiedMacro(
@@ -159,6 +195,8 @@ object UnifiedMacroPresets {
             showInEdgeBar = true,
             showInWidget = true,
             qsSlot = 2,
+            category = "System",
+            borderGlow = true,
             order = 1
         ),
         UnifiedMacro(
@@ -174,6 +212,7 @@ object UnifiedMacroPresets {
             showInEdgeBar = false,
             showInWidget = false,
             qsSlot = 3,
+            category = "DevOps",
             order = 2
         ),
         UnifiedMacro(
@@ -189,6 +228,8 @@ object UnifiedMacroPresets {
             showInEdgeBar = false,
             showInWidget = false,
             qsSlot = 4,
+            category = "DevOps",
+            span = MacroCardSpan.TWO_BY_ONE,
             order = 3
         ),
         UnifiedMacro(
@@ -202,6 +243,7 @@ object UnifiedMacroPresets {
             keyChord = "CTRL+Z",
             showInCompanion = true,
             showInEdgeBar = true,
+            category = "Scripts",
             order = 4
         ),
         UnifiedMacro(
@@ -216,6 +258,7 @@ object UnifiedMacroPresets {
             showInCompanion = true,
             showInEdgeBar = true,
             showInWidget = true,
+            category = "Media",
             order = 5
         )
     )
@@ -306,16 +349,24 @@ object UnifiedMacroSerializer {
                 .put("widget", m.showInWidget)
                 .put("qs_slot", m.qsSlot.coerceIn(0, 4))
         )
+        .put("category", m.category.ifBlank { "System" })
+        .put("span", m.span.id)
+        .put("badge", m.badgeOverride)
+        .put("emoji", m.emoji)
+        .put("border_glow", m.borderGlow)
+        .put("haptic_strength", m.hapticStrength.coerceIn(0, 2))
         .put("order", m.order)
         .put("updated_at_ms", m.updatedAtMs)
         .put("pending_approval", m.pendingHostApproval)
 
     private fun fromJsonObject(o: JSONObject, fallbackOrder: Int): UnifiedMacro {
         val surfaces = o.optJSONObject("surfaces")
+        val type = MacroActionType.fromId(o.optString("type", "key_chord"))
+        val defaultCategory = if (type == MacroActionType.HOST_COMMAND) "Scripts" else "System"
         return UnifiedMacro(
             id = o.optString("id", "mac_${UUID.randomUUID().toString().take(8)}"),
             label = o.optString("label", "Macro").take(28),
-            type = MacroActionType.fromId(o.optString("type", "key_chord")),
+            type = type,
             iconKey = o.optString("icon", "bolt"),
             monogram = o.optString("monogram", "").take(2),
             colorHex = o.optString("color", "#00E5FF"),
@@ -333,6 +384,12 @@ object UnifiedMacroSerializer {
             showInEdgeBar = surfaces?.optBoolean("edge_bar", true) ?: true,
             showInWidget = surfaces?.optBoolean("widget", false) ?: false,
             qsSlot = (surfaces?.optInt("qs_slot", 0) ?: 0).coerceIn(0, 4),
+            category = o.optString("category", defaultCategory).ifBlank { defaultCategory },
+            span = MacroCardSpan.fromId(o.optString("span", "1x1")),
+            badgeOverride = o.optString("badge", "").take(4),
+            emoji = o.optString("emoji", "").take(4),
+            borderGlow = o.optBoolean("border_glow", false),
+            hapticStrength = o.optInt("haptic_strength", 1).coerceIn(0, 2),
             order = o.optInt("order", fallbackOrder),
             updatedAtMs = o.optLong("updated_at_ms", 0L),
             pendingHostApproval = o.optBoolean("pending_approval", false)

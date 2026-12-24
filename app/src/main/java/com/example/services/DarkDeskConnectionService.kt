@@ -32,9 +32,9 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 /**
- * Connected-device foreground service keeping DarkDesk v2.0 TLS links responsive
- * while the screen is off or another app is in front, and handling cold-start
- * Notification Shade Control Deck button execution.
+ * Connected-device foreground service keeping DarkDesk v2.3.1 TLS links responsive
+ * while the screen is off or another app is in front, handling cold-start
+ * Mega Notification Shade Deck button execution and on-demand 0x57 display toggles.
  */
 class DarkDeskConnectionService : Service() {
 
@@ -79,14 +79,43 @@ class DarkDeskConnectionService : Service() {
             return START_NOT_STICKY
         }
 
-        if (intent?.action == ACTION_DECK_EXECUTE) {
-            val actionId = intent.getStringExtra(EXTRA_DECK_ACTION_ID).orEmpty()
-            val slotKey = intent.getStringExtra(EXTRA_DECK_SLOT_KEY).orEmpty().ifBlank { "e_0" }
-            if (actionId.isNotBlank()) {
-                executeColdStartDeckAction(actionId, slotKey)
+        when (intent?.action) {
+            ACTION_DECK_EXECUTE -> {
+                val actionId = intent.getStringExtra(EXTRA_DECK_ACTION_ID).orEmpty()
+                val slotKey = intent.getStringExtra(EXTRA_DECK_SLOT_KEY).orEmpty().ifBlank { "e_0" }
+                if (actionId.isNotBlank()) {
+                    executeColdStartDeckAction(actionId, slotKey)
+                }
+            }
+            ACTION_DISPLAY_CONTROL -> {
+                val displayAction = intent.getStringExtra(EXTRA_DISPLAY_ACTION)
+                    ?.takeIf { it in DarkDeskProtocol.VALID_DISPLAY_ACTIONS }
+                    ?: DarkDeskProtocol.DISPLAY_ACTION_START_EXTEND
+                executeDisplayControl(displayAction)
             }
         }
         return START_STICKY
+    }
+
+    private fun executeDisplayControl(displayAction: String) {
+        scope.launch {
+            val cb = NotificationDeckBridge.onExtendScreenRequested
+            if (cb != null && displayAction != DarkDeskProtocol.DISPLAY_ACTION_STOP) {
+                cb()
+                return@launch
+            }
+            runCatching {
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress(DarkDeskProtocol.USB_LOOPBACK_HOST, AppVersion.CONTROL_PORT), 900)
+                    val pkt = ControlPacket.DisplaySessionControl(action = displayAction)
+                    val bytes = DarkDeskProtocol.encodeControlPacket(pkt)
+                    DataOutputStream(sock.getOutputStream()).use { dos ->
+                        dos.write(bytes)
+                        dos.flush()
+                    }
+                }
+            }
+        }
     }
 
     private fun executeColdStartDeckAction(actionId: String, slotKey: String) {
@@ -214,10 +243,12 @@ class DarkDeskConnectionService : Service() {
         private const val NOTIFICATION_ID = 1601
         private const val ACTION_STOP = "com.example.darkdesk.STOP_CONNECTION_SERVICE"
         private const val ACTION_DECK_EXECUTE = "com.example.darkdesk.DECK_EXECUTE"
+        private const val ACTION_DISPLAY_CONTROL = "com.example.darkdesk.DISPLAY_CONTROL"
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_SUBTITLE = "extra_subtitle"
         private const val EXTRA_DECK_ACTION_ID = "extra_deck_action_id"
         private const val EXTRA_DECK_SLOT_KEY = "extra_deck_slot_key"
+        private const val EXTRA_DISPLAY_ACTION = "extra_display_action"
 
         fun start(context: Context, subtitle: String) {
             val intent = Intent(context, DarkDeskConnectionService::class.java).apply {
@@ -240,6 +271,25 @@ class DarkDeskConnectionService : Service() {
                 putExtra(EXTRA_SUBTITLE, "Running action")
                 putExtra(EXTRA_DECK_ACTION_ID, actionId)
                 putExtra(EXTRA_DECK_SLOT_KEY, slotKey)
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }
+        }
+
+        fun startForDisplayControl(context: Context, displayAction: String) {
+            val intent = Intent(context, DarkDeskConnectionService::class.java).apply {
+                action = ACTION_DISPLAY_CONTROL
+                putExtra(EXTRA_TITLE, AppVersion.APP_FULL_TITLE)
+                putExtra(
+                    EXTRA_SUBTITLE,
+                    if (displayAction == DarkDeskProtocol.DISPLAY_ACTION_STOP) "Control Ready" else "Display Live"
+                )
+                putExtra(EXTRA_DISPLAY_ACTION, displayAction)
             }
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

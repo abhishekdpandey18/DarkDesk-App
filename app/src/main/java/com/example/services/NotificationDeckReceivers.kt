@@ -72,6 +72,18 @@ class NotificationDeckActionReceiver : BroadcastReceiver() {
                 )
             }
 
+            NotificationShadeRenderer.ACTION_EXTEND_SCREEN -> {
+                val cb = NotificationDeckBridge.onExtendScreenRequested
+                if (cb != null) {
+                    cb()
+                } else {
+                    DarkDeskConnectionService.startForDisplayControl(
+                        context,
+                        com.example.network.DarkDeskProtocol.DISPLAY_ACTION_START_EXTEND
+                    )
+                }
+            }
+
             NotificationShadeRenderer.ACTION_SLOT_TAP -> {
                 val actionId = intent.getStringExtra(NotificationShadeRenderer.EXTRA_ACTION_ID) ?: return
                 val slotKey = intent.getStringExtra(NotificationShadeRenderer.EXTRA_SLOT_KEY) ?: "e_0"
