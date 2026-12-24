@@ -39,22 +39,22 @@ class ProtocolV23Test {
 
     @Test
     fun v231BrandingAndCanonicalHandshake() {
-        assertEquals("v2.4", AppVersion.APP_SERIES_VERSION)
-        assertEquals("v2.4.0", AppVersion.APP_VERSION)
-        assertEquals("DarkDesk v2.4.0", AppVersion.APP_FULL_TITLE)
-        assertEquals("DarkDesk v2.4.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
-        assertEquals("2.4.0", AppVersion.CLIENT_VERSION_NUMBER)
-        assertEquals("2.3", AppVersion.PROTOCOL_VERSION)
-        assertEquals("Protocol v2.3", AppVersion.PROTOCOL_LABEL)
+        assertEquals("v2.7", AppVersion.APP_SERIES_VERSION)
+        assertEquals("v2.7.0", AppVersion.APP_VERSION)
+        assertEquals("DarkDesk v2.7.0", AppVersion.APP_FULL_TITLE)
+        assertEquals("DarkDesk v2.7.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
+        assertEquals("2.7.0", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("2.7", AppVersion.PROTOCOL_VERSION)
+        assertEquals("Protocol v2.7", AppVersion.PROTOCOL_LABEL)
 
         val hello = DarkDeskProtocol.buildV23Handshake(
             platform = "android",
             deviceId = "dev_231",
             deviceName = "Pixel"
         )
-        assertEquals("2.4.0", hello.version)
-        assertEquals("2.4.0", hello.companionVersion)
-        assertEquals("2.3", hello.protocolVersion)
+        assertEquals("2.7.0", hello.version)
+        assertEquals("2.7.0", hello.companionVersion)
+        assertEquals("2.7", hello.protocolVersion)
         assertEquals(DarkDeskProtocol.SESSION_MODE_CONTROL_FIRST, hello.sessionMode)
         assertTrue(hello.capabilities.containsAll(AppVersion.V23_CANONICAL_CAPABILITIES))
 

@@ -102,7 +102,9 @@ data class UnifiedMacro(
     // Sync metadata
     val order: Int = 0,
     val updatedAtMs: Long = System.currentTimeMillis(),
-    val pendingHostApproval: Boolean = false
+    val pendingHostApproval: Boolean = false,
+    // v2.7 Biometric elevation gate
+    val requiresRoot: Boolean = false
 ) {
     val displayBadge: String
         get() = badgeOverride.trim().uppercase().ifBlank {
@@ -358,6 +360,7 @@ object UnifiedMacroSerializer {
         .put("order", m.order)
         .put("updated_at_ms", m.updatedAtMs)
         .put("pending_approval", m.pendingHostApproval)
+        .put("requires_root", m.requiresRoot)
 
     private fun fromJsonObject(o: JSONObject, fallbackOrder: Int): UnifiedMacro {
         val surfaces = o.optJSONObject("surfaces")
@@ -392,7 +395,8 @@ object UnifiedMacroSerializer {
             hapticStrength = o.optInt("haptic_strength", 1).coerceIn(0, 2),
             order = o.optInt("order", fallbackOrder),
             updatedAtMs = o.optLong("updated_at_ms", 0L),
-            pendingHostApproval = o.optBoolean("pending_approval", false)
+            pendingHostApproval = o.optBoolean("pending_approval", false),
+            requiresRoot = o.optBoolean("requires_root", false)
         )
     }
 }

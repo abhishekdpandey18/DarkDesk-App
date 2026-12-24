@@ -16,12 +16,12 @@ class V18ReleaseHardeningTest {
     @Test
     fun `app version single source of truth matches v22 release and protocol v21`() {
         assertEquals("DarkDesk", AppVersion.APP_NAME)
-        assertEquals("v2.4.0", AppVersion.APP_VERSION)
-        assertEquals("DarkDesk v2.4.0", AppVersion.APP_FULL_TITLE)
-        assertEquals("2.4.0", AppVersion.CLIENT_VERSION_NUMBER)
-        assertEquals("2.3", AppVersion.PROTOCOL_VERSION)
-        assertEquals("DarkDesk v2.4.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
-        assertEquals("Protocol v2.3", AppVersion.PROTOCOL_LABEL)
+        assertEquals("v2.7.0", AppVersion.APP_VERSION)
+        assertEquals("DarkDesk v2.7.0", AppVersion.APP_FULL_TITLE)
+        assertEquals("2.7.0", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("2.7", AppVersion.PROTOCOL_VERSION)
+        assertEquals("DarkDesk v2.7.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
+        assertEquals("Protocol v2.7", AppVersion.PROTOCOL_LABEL)
         assertEquals("abhishekdpandey18/DarkDesk-App", AppVersion.GITHUB_REPO)
     }
 
@@ -74,8 +74,8 @@ class V18ReleaseHardeningTest {
         assertEquals("1 pass · 1 warn · 1 fail", report.summaryLine)
 
         val text = report.toShareableText()
-        assertTrue(text.contains("DarkDesk v2.4.0"))
-        assertTrue(text.contains("Protocol: v2.3"))
+        assertTrue(text.contains("DarkDesk v2.7.0"))
+        assertTrue(text.contains("Protocol: v2.7"))
         assertTrue(text.contains("[PASS] H.264 Decoder"))
         assertTrue(text.contains("[WARN] USB Tunnel"))
         assertTrue(text.contains("[FAIL] Network Link"))

@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -77,6 +78,7 @@ fun HostConnectionSheet(
     onConnectManual: (ip: String, port: Int) -> Unit,
     onDisconnect: () -> Unit,
     onOpenQrScanner: () -> Unit,
+    onBroadcastUdp: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val c = DarkDeskThemeTokens.colors
@@ -206,6 +208,15 @@ fun HostConnectionSheet(
                     testTag = "host_sheet_manual_toggle"
                 )
             }
+
+            OneUiPillButton(
+                text = "Broadcast",
+                variant = PillButtonVariant.SECONDARY,
+                leadingIcon = Icons.Rounded.CellTower,
+                onClick = onBroadcastUdp,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "host_sheet_broadcast_button"
+            )
 
             if (showManual) {
                 val tfColors = OutlinedTextFieldDefaults.colors(

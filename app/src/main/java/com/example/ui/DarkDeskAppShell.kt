@@ -30,11 +30,13 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +63,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.darkdesk.commanddeck.CommandHistoryScreen
+import com.darkdesk.commanddeck.LivePtyTerminalSheet
 import com.example.AppVersion
 import com.example.DarkDeskViewModel
 import com.example.data.UnifiedMacro
@@ -95,8 +103,9 @@ enum class DarkDeskTab(
     val inactiveIcon: ImageVector
 ) {
     COMMAND_DECK("command_deck", "Deck", Icons.Rounded.CastConnected, Icons.Outlined.CastConnected),
-    COMPANION("companion", "Companion", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
+    COMPANION("companion", "Host", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
     MACROS("macros", "Macros", Icons.Rounded.Bolt, Icons.Outlined.Bolt),
+    HISTORY("history", "History", Icons.Rounded.History, Icons.Outlined.History),
     FILES("files", "Files", Icons.Rounded.Folder, Icons.Outlined.Folder),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
 }
@@ -131,6 +140,19 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
     var editingMacro by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<UnifiedMacro?>(null) }
     var showNewMacroEditor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var outputMacro by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<UnifiedMacro?>(null) }
+
+    val activePtyEntry by viewModel.activePtyEntry.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.resetMacroButtonGlows()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(pendingTab) {
         val idx = pendingTab ?: return@LaunchedEffect
@@ -241,6 +263,7 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
                     if (id != null) viewModel.disconnectHost(id)
                 },
                 onOpenQrScanner = { showQrDialog = true },
+                onBroadcastUdp = { viewModel.broadcastUdpDiscovery() },
                 onDismiss = { viewModel.closeHostSheet() }
             )
         }
@@ -287,6 +310,21 @@ fun DarkDeskAppShell(viewModel: DarkDeskViewModel) {
                 onRunCommand = { cmd -> viewModel.runQuickCommand(cmd) },
                 onCopy = { text -> viewModel.copyTextToClipboard("Command output", text) },
                 onDismiss = { showQuickRunSheet = false }
+            )
+        }
+
+        activePtyEntry?.let { entry ->
+            LivePtyTerminalSheet(
+                title = entry.label,
+                execId = entry.execId,
+                command = entry.command,
+                output = entry.output,
+                status = entry.status,
+                exitCode = entry.exitCode,
+                durationMs = entry.durationMs,
+                onAbortCtrlC = { execId -> viewModel.abortCommandExec(execId) },
+                onCopyOutput = { plain -> viewModel.copyTextToClipboard("Terminal output", plain) },
+                onDismiss = { viewModel.closePtySheet() }
             )
         }
 
@@ -351,6 +389,22 @@ private fun TabContent(
             )
             DarkDeskTab.COMPANION -> CompanionScreen(viewModel = viewModel)
             DarkDeskTab.MACROS -> MacrosScreen(viewModel = viewModel)
+            DarkDeskTab.HISTORY -> {
+                val history by viewModel.commandHistory.collectAsStateWithLifecycle()
+                CommandHistoryScreen(
+                    entries = history,
+                    subtitle = if (history.isEmpty()) AppVersion.DISPLAY_TITLE else "${history.size} run · ${AppVersion.PROTOCOL_LABEL}",
+                    onInspectEntry = { entry -> viewModel.openPtySheet(entry) },
+                    onRerunEntry = { entry -> viewModel.rerunHistoryEntry(entry) },
+                    onCopyOutput = { entry ->
+                        viewModel.copyTextToClipboard(
+                            "Command output",
+                            com.darkdesk.commanddeck.AnsiTextParser.stripAnsi(entry.output.ifBlank { entry.command })
+                        )
+                    },
+                    onClearHistory = { viewModel.clearCommandHistory() }
+                )
+            }
             DarkDeskTab.FILES -> FilesScreen(viewModel = viewModel)
             DarkDeskTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
         }

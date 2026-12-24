@@ -264,6 +264,7 @@ object TlsManager {
             SSLContext.getInstance("TLSv1.2")
         }
         ctx.init(keyManagers, trustManagers, SecureRandom())
+        com.darkdesk.transport.TlsSessionResumptionConfig.configureClientSessionContext(ctx)
         return ctx
     }
 

@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -484,22 +488,40 @@ private fun CommandDeckCard(
     )
 
     val phase = executionState?.phase ?: MacroRunPhase.IDLE
+    val pulse = remember(macro.id) { Animatable(0f) }
+    LaunchedEffect(phase, executionState?.updatedAtMs, motion.reduceMotion) {
+        if (motion.reduceMotion || phase == MacroRunPhase.IDLE) {
+            pulse.snapTo(0f)
+        } else {
+            pulse.snapTo(1f)
+            val durationMs = when (phase) {
+                MacroRunPhase.RUNNING -> 250
+                MacroRunPhase.SUCCESS -> 300
+                MacroRunPhase.ERROR -> 400
+                else -> 250
+            }
+            pulse.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+            )
+        }
+    }
     val rawAccent = parseOptionalHexColor(macro.colorHex, c.accent)
     val accent = if (c.isLight) computeAccessibleAccentForLight(rawAccent) else rawAccent
 
     val borderColor = when {
         isArmed -> c.statusWarning
-        phase == MacroRunPhase.RUNNING -> accent
-        phase == MacroRunPhase.SUCCESS -> c.statusSuccess
-        phase == MacroRunPhase.ERROR -> c.statusError
+        phase == MacroRunPhase.RUNNING && pulse.value > 0.05f -> accent.copy(alpha = pulse.value)
+        phase == MacroRunPhase.SUCCESS && pulse.value > 0.05f -> c.statusSuccess.copy(alpha = pulse.value)
+        phase == MacroRunPhase.ERROR && pulse.value > 0.05f -> c.statusError.copy(alpha = pulse.value)
         macro.borderGlow -> accent.copy(alpha = 0.55f)
         else -> c.borderDivider
     }
 
     val topTint = when {
         isArmed -> c.statusWarning.copy(alpha = 0.16f)
-        phase == MacroRunPhase.SUCCESS -> c.statusSuccess.copy(alpha = 0.14f)
-        phase == MacroRunPhase.ERROR -> c.statusError.copy(alpha = 0.14f)
+        phase == MacroRunPhase.SUCCESS && pulse.value > 0.05f -> c.statusSuccess.copy(alpha = 0.14f * pulse.value)
+        phase == MacroRunPhase.ERROR && pulse.value > 0.05f -> c.statusError.copy(alpha = 0.14f * pulse.value)
         macro.borderGlow -> accent.copy(alpha = if (c.isLight) 0.10f else 0.18f)
         else -> accent.copy(alpha = if (c.isLight) 0.06f else 0.11f)
     }
@@ -513,7 +535,7 @@ private fun CommandDeckCard(
             .testTag("deck_card_${macro.id}"),
         shape = RoundedCornerShape(22.dp),
         color = c.bgSurfaceElevated,
-        border = BorderStroke(if (macro.borderGlow || isArmed) 1.5.dp else 1.dp, borderColor)
+        border = BorderStroke(if (macro.borderGlow || isArmed || pulse.value > 0.05f) 1.5.dp else 1.dp, borderColor)
     ) {
         Box(
             modifier = Modifier

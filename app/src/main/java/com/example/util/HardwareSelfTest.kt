@@ -13,6 +13,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.example.AppVersion
+import com.example.core.protocol.DualWireFrame
+import com.example.core.protocol.DualWireFrameCodec
+import com.example.core.transport.LanUdpTcpLinkProvider
 import com.example.media.MediaCodecVideoDecoder
 import com.example.network.DarkDeskProtocol
 import com.example.network.SessionTransportGuard
@@ -20,6 +23,8 @@ import com.example.network.TlsManager
 import com.example.network.UsbTunnelDetector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
 
 enum class DiagnosticStatus(val label: String) {
     PASS("PASS"),
@@ -229,6 +234,43 @@ object HardwareSelfTest {
                     "Protocol v${AppVersion.PROTOCOL_VERSION}",
                     if (handshakeOk) "Handshake OK" else "Mismatch",
                     if (handshakeOk) DiagnosticStatus.PASS else DiagnosticStatus.FAIL
+                )
+            )
+
+            // 11. Stateless UDP 5901 loopback identity beacon check
+            val udpLoopbackOk = LanUdpTcpLinkProvider.runLoopbackSelfTest()
+            add(
+                HardwareDiagnosticItem(
+                    "udp_5901",
+                    "UDP ${AppVersion.UDP_DISCOVERY_PORT} Loopback",
+                    if (udpLoopbackOk) "Beacon OK" else "Blocked",
+                    if (udpLoopbackOk) DiagnosticStatus.PASS else DiagnosticStatus.WARN
+                )
+            )
+
+            // 12. Dual-wire frame codec round-trip (binary + KDE JSON NetworkPacket)
+            val dualWireOk = runCatching {
+                val binBytes = DualWireFrameCodec.encodeBinary(
+                    0x00.toByte(),
+                    """{"ok":true}""".toByteArray(StandardCharsets.UTF_8)
+                )
+                val binDecoded = DualWireFrameCodec.readFrame(ByteArrayInputStream(binBytes)) as? DualWireFrame.Binary
+                val jsonBytes = DualWireFrameCodec.encodeJsonNetworkPacket(
+                    DualWireFrame.JsonNetworkPacket(
+                        id = 1L,
+                        type = "darkdesk.ping",
+                        bodyJson = """{"v":"${AppVersion.PROTOCOL_VERSION}"}"""
+                    )
+                )
+                val jsonDecoded = DualWireFrameCodec.readFrame(ByteArrayInputStream(jsonBytes)) as? DualWireFrame.JsonNetworkPacket
+                binDecoded?.opcode == 0x00.toByte() && jsonDecoded?.type == "darkdesk.ping"
+            }.getOrDefault(false)
+            add(
+                HardwareDiagnosticItem(
+                    "dual_wire",
+                    "Dual-Wire Frame",
+                    if (dualWireOk) "Binary + JSON OK" else "Codec error",
+                    if (dualWireOk) DiagnosticStatus.PASS else DiagnosticStatus.FAIL
                 )
             )
         }

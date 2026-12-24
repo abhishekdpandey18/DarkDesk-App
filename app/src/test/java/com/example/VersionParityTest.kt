@@ -9,7 +9,7 @@ import java.io.File
  * Automated zero-drift guard enforcing single-source versioning across the Android app.
  *
  * Verifies:
- * 1. `AppVersion.SEMVER == BuildConfig.VERSION_NAME == "2.4.0"` and all derived branding constants.
+ * 1. `AppVersion.SEMVER == BuildConfig.VERSION_NAME == "2.5.0"` and all derived branding constants.
  * 2. Zero hardcoded `v1.x` / `v2.x` version strings in Kotlin string literals or XML layouts/values
  *    outside `AppVersion.kt`, comments, SVG path data, and TLS protocol identifiers (`TLSv1.2`/`TLSv1.3`).
  */
@@ -21,37 +21,44 @@ class VersionParityTest {
 
     @Test
     fun appVersionMatchesBuildConfigAndExpectedRelease() {
-        assertEquals("2.4.0", BuildConfig.VERSION_NAME)
-        assertEquals(240, BuildConfig.VERSION_CODE)
+        assertEquals("2.7.0", BuildConfig.VERSION_NAME)
+        assertEquals(270, BuildConfig.VERSION_CODE)
         assertEquals(BuildConfig.VERSION_NAME, AppVersion.SEMVER)
-        assertEquals("v2.4", AppVersion.APP_SERIES_VERSION)
-        assertEquals("v2.4.0", AppVersion.APP_VERSION)
-        assertEquals("2.4.0", AppVersion.CLIENT_VERSION_NUMBER)
-        assertEquals("DarkDesk v2.4.0", AppVersion.DISPLAY_TITLE)
-        assertEquals("DarkDesk v2.4.0", AppVersion.APP_FULL_TITLE)
-        assertEquals("Companion · v2.4.0", AppVersion.COMPANION_TITLE)
-        assertEquals("DarkDesk v2.4.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
-        assertEquals("2.3", AppVersion.PROTOCOL_VERSION)
-        assertEquals("Protocol v2.3", AppVersion.PROTOCOL_LABEL)
+        assertEquals("v2.7", AppVersion.APP_SERIES_VERSION)
+        assertEquals("v2.7.0", AppVersion.APP_VERSION)
+        assertEquals("2.7.0", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("DarkDesk v2.7.0", AppVersion.DISPLAY_TITLE)
+        assertEquals("DarkDesk v2.7.0", AppVersion.APP_FULL_TITLE)
+        assertEquals("Companion · v2.7.0", AppVersion.COMPANION_TITLE)
+        assertEquals("DarkDesk v2.7.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
+        assertEquals("2.7", AppVersion.PROTOCOL_VERSION)
+        assertEquals("Protocol v2.7", AppVersion.PROTOCOL_LABEL)
     }
 
     @Test
     fun zeroHardcodedVersionStringsInKotlinAndXml() {
         val projectRoot = resolveProjectRoot()
-        val mainDir = File(projectRoot, "app/src/main")
-        assertTrue("Expected app/src/main at ${mainDir.absolutePath}", mainDir.isDirectory)
+        val moduleDirs = listOf(
+            "app/src/main",
+            "core/protocol/src/main",
+            "core/transport/src/main",
+            "feature/command-deck/src/main"
+        ).map { File(projectRoot, it) }.filter { it.isDirectory }
+        assertTrue("Expected at least app/src/main under ${projectRoot.absolutePath}", moduleDirs.isNotEmpty())
 
         val violations = mutableListOf<String>()
 
-        mainDir.walkTopDown()
-            .filter { it.isFile }
-            .forEach { file ->
-                if (file.name == "AppVersion.kt") return@forEach
-                when (file.extension.lowercase()) {
-                    "kt" -> scanKotlinFile(projectRoot, file, violations)
-                    "xml" -> scanXmlFile(projectRoot, file, violations)
+        moduleDirs.forEach { srcDir ->
+            srcDir.walkTopDown()
+                .filter { it.isFile }
+                .forEach { file ->
+                    if (file.name == "AppVersion.kt") return@forEach
+                    when (file.extension.lowercase()) {
+                        "kt" -> scanKotlinFile(projectRoot, file, violations)
+                        "xml" -> scanXmlFile(projectRoot, file, violations)
+                    }
                 }
-            }
+        }
 
         assertTrue(
             "Hardcoded v1.x/v2.x version string(s) detected outside AppVersion.kt:\n" +

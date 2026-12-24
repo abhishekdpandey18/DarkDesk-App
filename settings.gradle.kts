@@ -25,3 +25,6 @@ dependencyResolutionManagement {
 rootProject.name = "DarkDesk"
 
 include(":app")
+include(":core:protocol")
+include(":core:transport")
+include(":feature:command-deck")

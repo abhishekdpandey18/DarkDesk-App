@@ -21,6 +21,16 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.perf.ControlBatcher
 import com.example.core.perf.PowerStatusHelper
+import com.example.core.transport.LanUdpIdentityPacket
+import com.example.core.transport.LanUdpTcpLinkProvider
+import com.darkdesk.commanddeck.MacroButtonController
+import com.darkdesk.commanddeck.MacroButtonUiState
+import com.darkdesk.protocol.CommandExecutionStatus
+import com.darkdesk.protocol.CommandHistoryEntry
+import com.darkdesk.protocol.newExecId
+import com.darkdesk.transport.CachedTrustedHost
+import com.darkdesk.transport.FastPathTrustConnect
+import com.darkdesk.transport.TrustedHostCache
 import com.example.data.AccessRole
 import com.example.data.ActionFeedbackBanner
 import com.example.data.ActiveCallAlert
@@ -235,6 +245,16 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     val macroExecutionStates: StateFlow<Map<String, MacroExecutionState>> = macroSyncRepo.executionStates
     val macroLastSyncMs: StateFlow<Long?> = macroSyncRepo.lastSyncEpochMs
     val macroRevisionHash: StateFlow<String> = macroSyncRepo.activeRevisionHash
+
+    // v2.7 Deterministic one-click button controller, L1 Fast-Path cache, PTY sheet & History
+    private val macroButtonController = MacroButtonController(viewModelScope)
+    val macroButtonStates: StateFlow<Map<String, MacroButtonUiState>> = macroButtonController.states
+    private val trustedHostCache = TrustedHostCache(java.io.File(appContext.filesDir, "trusted_host_l1_cache.tsv"))
+    private val _commandHistory = MutableStateFlow<List<CommandHistoryEntry>>(emptyList())
+    val commandHistory: StateFlow<List<CommandHistoryEntry>> = _commandHistory.asStateFlow()
+    private val _activePtyEntry = MutableStateFlow<CommandHistoryEntry?>(null)
+    val activePtyEntry: StateFlow<CommandHistoryEntry?> = _activePtyEntry.asStateFlow()
+    private val execIdToMacroId = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     val notificationDeckConfig: StateFlow<NotificationDeckConfig> = notificationDeckRepo.configFlow.stateIn(
         scope = viewModelScope,
@@ -1394,6 +1414,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 DarkDeskMediaService.stop(appContext)
             }
         }
+        resetMacroButtonGlows()
     }
 
     fun connectManual(ip: String, videoPort: Int, resolution: String, pin: String = "") {
@@ -1495,12 +1516,79 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 trustedHosts = trustedCandidates
             )
             val wifiNetwork = UnifiedAutoConnector.findActiveWifiNetwork(getApplication())
-            val winner = UnifiedAutoConnector.raceTransports(candidates, wifiNetwork = wifiNetwork)
+            // v2.7 Parallel Happy Eyeballs fast-path race for cached trusted PCs
+            val cachedEntries = trustedHostCache.listMostRecent()
+                .ifEmpty {
+                    trustedHosts.value.map { t ->
+                        CachedTrustedHost(
+                            deviceId = t.id,
+                            hostName = t.name,
+                            spkiPin = t.sha256Pin,
+                            lastIp = t.ipAddress,
+                            lastPort = t.controlPort
+                        )
+                    }
+                }
+            val fastCandidates = FastPathTrustConnect.buildCandidates(
+                cachedHosts = cachedEntries,
+                includeUsbLoopback = usbDetector.isTunnelDetected.value
+            )
+            val fastWinner = if (fastCandidates.isNotEmpty()) {
+                FastPathTrustConnect.raceHappyEyeballs(
+                    candidates = fastCandidates,
+                    onFireUdpWake = { _ ->
+                        val androidId = runCatching {
+                            Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "android-local"
+                        val identity = LanUdpIdentityPacket(
+                            deviceId = "dd_$androidId",
+                            deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: AppVersion.APP_NAME,
+                            protocolVersion = AppVersion.PROTOCOL_VERSION,
+                            tcpPort = AppVersion.CONTROL_PORT
+                        )
+                        LanUdpTcpLinkProvider().broadcastIdentity(appContext, identity)
+                    },
+                    probe = { cand -> FastPathTrustConnect.probeTcpConnect(cand, wifiNetwork = wifiNetwork) }
+                )
+            } else {
+                null
+            }
+            val fastHost = fastWinner?.let { fw ->
+                DiscoveredHost(
+                    id = fw.candidate.expectedDeviceId.ifBlank { "fast_${fw.candidate.ip}" },
+                    name = fw.candidate.hostName.ifBlank { fw.candidate.lane.label },
+                    ipAddress = fw.candidate.ip,
+                    controlPort = fw.candidate.port,
+                    connectionMode = if (fw.candidate.lane == com.darkdesk.transport.FastPathLane.USB_LOOPBACK)
+                        ConnectionMode.USB else ConnectionMode.WIFI,
+                    sha256Pin = fw.candidate.spkiPin,
+                    latencyMs = fw.rttMs
+                )
+            }
+            val winner = if (fastHost != null && fastWinner != null) {
+                com.example.network.AutoConnectResult(
+                    host = fastHost,
+                    transportLabel = fastWinner.candidate.lane.label,
+                    rttMs = fastWinner.rttMs
+                )
+            } else {
+                UnifiedAutoConnector.raceTransports(candidates, wifiNetwork = wifiNetwork)
+            }
             if (winner != null) {
                 _activeTransportLabel.value = winner.transportLabel
+                trustedHostCache.upsert(
+                    CachedTrustedHost(
+                        deviceId = winner.host.id,
+                        hostName = winner.host.name,
+                        spkiPin = winner.host.sha256Pin,
+                        lastIp = winner.host.ipAddress,
+                        lastPort = winner.host.controlPort,
+                        lastSeenMs = System.currentTimeMillis(),
+                        avgRttMs = winner.rttMs
+                    )
+                )
                 connectHost(winner.host, openCanvas = false)
                 _sessionTransportMode.value = SessionTransportMode.CONTROL_ACTIVE
-                // Immediate 200ms post-connect sync of Macros (0x50), Shade (0x55), Telemetry (0x56)
                 kotlinx.coroutines.delay(200L)
                 macroSyncRepo.flushOfflineQueue()
                 client.sendV17Packet(ControlPacket.TelemetrySnapshotRequest)
@@ -1511,6 +1599,32 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     SessionTransportMode.OFFLINE
                 }
+            }
+        }
+    }
+
+    fun broadcastUdpDiscovery() {
+        viewModelScope.launch {
+            val androidId = runCatching {
+                Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "android-local"
+            val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: AppVersion.APP_NAME
+            val identity = LanUdpIdentityPacket(
+                deviceId = "dd_$androidId",
+                deviceName = deviceName,
+                protocolVersion = AppVersion.PROTOCOL_VERSION,
+                tcpPort = AppVersion.CONTROL_PORT
+            )
+            val sent = LanUdpTcpLinkProvider().broadcastIdentity(appContext, identity)
+            if (sent > 0) {
+                refreshDiscoveryAndUsb()
+                Toast.makeText(
+                    appContext,
+                    "UDP ${AppVersion.UDP_DISCOVERY_PORT} broadcast sent ($sent)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(appContext, "No LAN interface", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1540,6 +1654,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         val cmd = rawCommand.trim()
         if (cmd.isEmpty()) return
         val quickId = "quick_cmd_${System.currentTimeMillis()}"
+        val execId = newExecId("pty")
         if (connectionState.value !is ConnectionState.Connected && connectionState.value !is ConnectionState.LocalTestMode) {
             _quickRunExecutionState.value = MacroExecutionState(
                 macroId = quickId,
@@ -1549,6 +1664,15 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val entry = CommandHistoryEntry(
+            execId = execId,
+            macroId = quickId,
+            command = cmd,
+            label = cmd,
+            status = CommandExecutionStatus.RUNNING
+        )
+        recordHistoryEntry(entry)
+        _activePtyEntry.value = entry
         _quickRunExecutionState.value = MacroExecutionState(
             macroId = quickId,
             phase = com.example.data.MacroRunPhase.RUNNING
@@ -1557,10 +1681,19 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
             ControlPacket.MacroCommandExecute(
                 macroId = cmd,
                 confirmed = true,
-                sourceSurface = "command_deck_quick_run"
+                sourceSurface = "command_deck_quick_run",
+                execId = execId
             )
         )
         if (connectionState.value is ConnectionState.LocalTestMode) {
+            val doneEntry = entry.copy(
+                status = CommandExecutionStatus.SUCCESS,
+                exitCode = 0,
+                durationMs = 12L,
+                output = "\u001B[36m$ $cmd\u001B[0m\n\u001B[32m(local test mode)\u001B[0m"
+            )
+            updateHistoryEntry(doneEntry)
+            _activePtyEntry.value = doneEntry
             _quickRunExecutionState.value = MacroExecutionState(
                 macroId = quickId,
                 phase = com.example.data.MacroRunPhase.SUCCESS,
@@ -2281,6 +2414,40 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
             }
             is ControlPacket.MacroCommandOutput -> {
                 macroSyncRepo.handleIncomingOutput(packet)
+                val status = CommandExecutionStatus.fromWire(packet.status, packet.exitCode)
+                val chunk = listOf(packet.stdoutChunk, packet.stderrChunk).filter { it.isNotBlank() }.joinToString("\n")
+                val resolvedExecId = packet.execId.ifBlank {
+                    _commandHistory.value.firstOrNull { it.macroId == packet.macroId }?.execId.orEmpty()
+                }
+                if (resolvedExecId.isNotBlank()) {
+                    val existing = _commandHistory.value.firstOrNull { it.execId == resolvedExecId }
+                    if (existing != null) {
+                        val mergedOutput = if (status == CommandExecutionStatus.RUNNING) {
+                            existing.output + chunk
+                        } else {
+                            chunk.ifBlank { existing.output }
+                        }
+                        val updated = existing.copy(
+                            status = status,
+                            exitCode = packet.exitCode,
+                            durationMs = packet.durationMs,
+                            output = mergedOutput
+                        )
+                        updateHistoryEntry(updated)
+                        if (_activePtyEntry.value?.execId == resolvedExecId) {
+                            _activePtyEntry.value = updated
+                        }
+                    }
+                    if (status != CommandExecutionStatus.RUNNING) {
+                        macroButtonController.recordResult(
+                            macroId = packet.macroId,
+                            execId = resolvedExecId,
+                            ok = status == CommandExecutionStatus.SUCCESS,
+                            durationMs = packet.durationMs,
+                            reason = packet.stderrChunk
+                        )
+                    }
+                }
                 val macro = unifiedMacros.value.firstOrNull { it.id == packet.macroId }
                 if (macro?.outputMode == MacroOutputMode.TOAST_EXIT && packet.status != "running") {
                     val msg = if (packet.exitCode == 0) "${macro.label}: Done (${packet.durationMs}ms)"
@@ -2335,48 +2502,149 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun resetMacroButtonGlows() {
+        macroButtonController.resetAllToIdle()
+        macroSyncRepo.resetAllExecutionStates()
+    }
+
+    fun openPtySheet(entry: CommandHistoryEntry) {
+        _activePtyEntry.value = entry
+    }
+
+    fun closePtySheet() {
+        _activePtyEntry.value = null
+    }
+
+    fun clearCommandHistory() {
+        _commandHistory.value = emptyList()
+    }
+
+    fun abortCommandExec(execId: String) {
+        if (execId.isBlank()) return
+        client.sendV17Packet(ControlPacket.CommandAbort(execId = execId, signal = "SIGINT"))
+        val existing = _commandHistory.value.firstOrNull { it.execId == execId }
+        if (existing != null) {
+            val aborted = existing.copy(status = CommandExecutionStatus.ABORTED)
+            updateHistoryEntry(aborted)
+            if (_activePtyEntry.value?.execId == execId) {
+                _activePtyEntry.value = aborted
+            }
+        }
+        execIdToMacroId.remove(execId)?.let { macroButtonController.resetToIdle(it) }
+        Toast.makeText(appContext, "Sent Ctrl+C", Toast.LENGTH_SHORT).show()
+    }
+
+    fun rerunHistoryEntry(entry: CommandHistoryEntry) {
+        val macro = unifiedMacros.value.firstOrNull { it.id == entry.macroId }
+        if (macro != null) {
+            executeUnifiedMacro(macro, confirmed = true, sourceSurface = "history_tab")
+        } else {
+            runQuickCommand(entry.command)
+        }
+    }
+
+    private fun recordHistoryEntry(entry: CommandHistoryEntry) {
+        _commandHistory.value = (listOf(entry) + _commandHistory.value.filterNot { it.execId == entry.execId }).take(50)
+    }
+
+    private fun updateHistoryEntry(updated: CommandHistoryEntry) {
+        _commandHistory.value = _commandHistory.value.map { if (it.execId == updated.execId) updated else it }
+    }
+
     fun executeUnifiedMacro(
         macro: UnifiedMacro,
         confirmed: Boolean = false,
-        sourceSurface: String = "macro_studio"
+        sourceSurface: String = "macro_studio",
+        biometricVerified: Boolean = false
     ) {
         if (connectionState.value !is ConnectionState.Connected && connectionState.value !is ConnectionState.LocalTestMode) {
-            macroSyncRepo.markExecutionResult(macro.id, ok = false, exitCode = -1, stderr = "Host offline. Connect first.")
+            macroButtonController.recordResult(macro.id, newExecId("off"), ok = false, reason = "Host offline")
             Toast.makeText(appContext, "Connect to a host first", Toast.LENGTH_SHORT).show()
             return
         }
-        val started = System.currentTimeMillis()
-        macroSyncRepo.markExecutionStarted(macro.id)
-
-        when (macro.type) {
-            MacroActionType.KEY_CHORD -> {
-                client.sendKeyCombo(macro.keycode, macro.modifiers)
-                macroSyncRepo.markExecutionResult(
-                    macroId = macro.id,
-                    ok = true,
-                    exitCode = 0,
-                    stdout = "Sent ${macro.keyChord}",
-                    durationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+        // v2.7 Biometric elevation gate for Elevated / Sudo macros
+        if (macro.requiresRoot && !biometricVerified) {
+            val requester = onRequestBiometricUnlock
+            if (requester != null) {
+                requester(
+                    {
+                        executeUnifiedMacro(
+                            macro = macro,
+                            confirmed = true,
+                            sourceSurface = sourceSurface,
+                            biometricVerified = true
+                        )
+                    },
+                    { err -> Toast.makeText(appContext, err, Toast.LENGTH_SHORT).show() }
                 )
+                return
             }
-            MacroActionType.HOST_COMMAND -> {
-                client.sendV17Packet(
-                    ControlPacket.MacroCommandExecute(
-                        macroId = macro.id,
-                        confirmed = confirmed,
-                        sourceSurface = sourceSurface
-                    )
-                )
-                if (connectionState.value is ConnectionState.LocalTestMode) {
-                    macroSyncRepo.markExecutionResult(
-                        macroId = macro.id,
-                        ok = true,
-                        exitCode = 0,
-                        stdout = "[Local Test] ${macro.detailSubtitle}",
-                        durationMs = 12L
-                    )
+        }
+        val started = System.currentTimeMillis()
+        val trackLive = macro.outputMode == MacroOutputMode.LIVE_SHEET
+        val execId = macroButtonController.triggerOneClick(
+            macroId = macro.id,
+            trackRemoteCompletion = trackLive,
+            dispatchAction = { assignedExecId ->
+                execIdToMacroId[assignedExecId] = macro.id
+                when (macro.type) {
+                    MacroActionType.KEY_CHORD -> {
+                        client.sendKeyCombo(macro.keycode, macro.modifiers)
+                        recordHistoryEntry(
+                            CommandHistoryEntry(
+                                execId = assignedExecId,
+                                macroId = macro.id,
+                                command = macro.keyChord,
+                                label = macro.label,
+                                status = CommandExecutionStatus.SUCCESS,
+                                exitCode = 0,
+                                durationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                                output = "Sent ${macro.keyChord}"
+                            )
+                        )
+                        true
+                    }
+                    MacroActionType.HOST_COMMAND -> {
+                        val entry = CommandHistoryEntry(
+                            execId = assignedExecId,
+                            macroId = macro.id,
+                            command = macro.command.ifBlank { macro.scriptPath.ifBlank { macro.label } },
+                            label = macro.label,
+                            status = if (trackLive) CommandExecutionStatus.RUNNING else CommandExecutionStatus.FIRING,
+                            requiresRoot = macro.requiresRoot
+                        )
+                        recordHistoryEntry(entry)
+                        if (trackLive) {
+                            _activePtyEntry.value = entry
+                        }
+                        client.sendV17Packet(
+                            ControlPacket.MacroCommandExecute(
+                                macroId = macro.id,
+                                confirmed = confirmed,
+                                sourceSurface = sourceSurface,
+                                execId = assignedExecId,
+                                biometricVerified = biometricVerified,
+                                requiresRoot = macro.requiresRoot
+                            )
+                        )
+                        if (connectionState.value is ConnectionState.LocalTestMode) {
+                            val done = entry.copy(
+                                status = CommandExecutionStatus.SUCCESS,
+                                exitCode = 0,
+                                durationMs = 12L,
+                                output = "\u001B[32m[Local Test]\u001B[0m ${macro.detailSubtitle}"
+                            )
+                            updateHistoryEntry(done)
+                            if (trackLive) _activePtyEntry.value = done
+                        }
+                        true
+                    }
                 }
             }
+        )
+        // Fire-and-forget button auto-resets via MacroButtonController's 250ms pulse & finally block.
+        if (execId.isNotBlank() && !trackLive) {
+            macroSyncRepo.clearExecutionState(macro.id)
         }
     }
 

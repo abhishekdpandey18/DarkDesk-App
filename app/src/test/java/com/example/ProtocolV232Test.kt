@@ -30,19 +30,19 @@ class ProtocolV232Test {
             deviceId = "dev_232",
             deviceName = "Galaxy S25"
         )
-        assertEquals("2.4.0", hello.version)
-        assertEquals("2.4.0", hello.companionVersion)
-        assertEquals("2.3", hello.protocolVersion)
+        assertEquals("2.7.0", hello.version)
+        assertEquals("2.7.0", hello.companionVersion)
+        assertEquals("2.7", hello.protocolVersion)
 
         val json = DarkDeskProtocol.encodeCanonicalHandshakeJson(hello)
-        assertTrue(json.contains(""""version":"2.4.0""""))
-        assertTrue(json.contains(""""companion_version":"2.4.0""""))
-        assertTrue(json.contains(""""protocol_version":"2.3""""))
+        assertTrue(json.contains(""""version":"2.7.0""""))
+        assertTrue(json.contains(""""companion_version":"2.7.0""""))
+        assertTrue(json.contains(""""protocol_version":"2.7""""))
 
         val frame = DarkDeskProtocol.encodeControlPacket(hello)
         val decoded = DarkDeskProtocol.decodeControlFrame(frame) as ControlPacket.CanonicalHandshake
         assertEquals(hello, decoded)
-        assertEquals("2.4.0", decoded.companionVersion)
+        assertEquals("2.7.0", decoded.companionVersion)
     }
 
     @Test

@@ -1,9 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -99,20 +103,39 @@ fun PerfectedMacroButton(
     )
 
     val phase = executionState?.phase ?: MacroRunPhase.IDLE
+    val pulse = remember(macro.id) { Animatable(0f) }
+    LaunchedEffect(phase, executionState?.updatedAtMs, motion.reduceMotion) {
+        if (motion.reduceMotion || phase == MacroRunPhase.IDLE) {
+            pulse.snapTo(0f)
+        } else {
+            pulse.snapTo(1f)
+            val dur = when (phase) {
+                MacroRunPhase.RUNNING -> 250
+                MacroRunPhase.SUCCESS -> 300
+                MacroRunPhase.ERROR -> 400
+                else -> 250
+            }
+            pulse.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = dur, easing = FastOutSlowInEasing)
+            )
+        }
+    }
     val rawAccent = parseOptionalHexColor(macro.colorHex, c.accent)
     val accent = if (c.isLight) computeAccessibleAccentForLight(rawAccent) else rawAccent
 
+    val idleBorder = if (c.isLight) Color(0xFFE2E2E8) else Color(0xFF2E2E36)
     val borderColor = when (phase) {
-        MacroRunPhase.RUNNING -> accent.copy(alpha = 0.85f)
-        MacroRunPhase.SUCCESS -> c.statusSuccess.copy(alpha = 0.80f)
-        MacroRunPhase.ERROR -> c.statusError.copy(alpha = 0.85f)
+        MacroRunPhase.RUNNING -> if (pulse.value > 0.05f) accent.copy(alpha = 0.85f * pulse.value) else idleBorder
+        MacroRunPhase.SUCCESS -> if (pulse.value > 0.05f) c.statusSuccess.copy(alpha = 0.80f * pulse.value) else idleBorder
+        MacroRunPhase.ERROR -> if (pulse.value > 0.05f) c.statusError.copy(alpha = 0.85f * pulse.value) else idleBorder
         MacroRunPhase.PENDING_APPROVAL -> c.statusWarning.copy(alpha = 0.72f)
-        MacroRunPhase.IDLE -> if (c.isLight) Color(0xFFE2E2E8) else Color(0xFF2E2E36)
+        MacroRunPhase.IDLE -> idleBorder
     }
 
     val topTint = when (phase) {
-        MacroRunPhase.SUCCESS -> c.statusSuccess.copy(alpha = if (c.isLight) 0.14f else 0.22f)
-        MacroRunPhase.ERROR -> c.statusError.copy(alpha = if (c.isLight) 0.14f else 0.22f)
+        MacroRunPhase.SUCCESS -> c.statusSuccess.copy(alpha = (if (c.isLight) 0.14f else 0.22f) * pulse.value)
+        MacroRunPhase.ERROR -> c.statusError.copy(alpha = (if (c.isLight) 0.14f else 0.22f) * pulse.value)
         else -> accent.copy(alpha = if (c.isLight) 0.11f else 0.18f)
     }
     val bottomTint = c.bgSurface
@@ -120,7 +143,7 @@ fun PerfectedMacroButton(
     Surface(
         shape = MacroSquircleShape,
         color = Color.Transparent,
-        border = BorderStroke(if (phase == MacroRunPhase.IDLE) 1.dp else 1.5.dp, borderColor),
+        border = BorderStroke(if (phase == MacroRunPhase.IDLE || pulse.value <= 0.05f) 1.dp else 1.5.dp, borderColor),
         modifier = modifier
             .defaultMinSize(minHeight = 112.dp)
             .alpha(if (enabled) 1f else 0.48f)

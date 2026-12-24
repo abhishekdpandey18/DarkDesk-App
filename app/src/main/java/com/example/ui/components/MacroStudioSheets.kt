@@ -105,6 +105,7 @@ fun UnifiedMacroEditorDialog(
     var badgeOverride by remember(existing) { mutableStateOf(existing?.badgeOverride ?: "") }
     var borderGlow by remember(existing) { mutableStateOf(existing?.borderGlow ?: false) }
     var hapticStrength by remember(existing) { mutableIntStateOf(existing?.hapticStrength ?: 1) }
+    var requiresRoot by remember(existing) { mutableStateOf(existing?.requiresRoot ?: false) }
 
     val comboPreview = LinuxKeyCodes.formatCombo(modifiers.toByte(), selectedKeyName)
     val isValid = label.trim().isNotEmpty() && when (actionType) {
@@ -161,7 +162,8 @@ fun UnifiedMacroEditorDialog(
                         hapticStrength = hapticStrength,
                         order = existing?.order ?: 0,
                         updatedAtMs = System.currentTimeMillis(),
-                        pendingHostApproval = existing?.pendingHostApproval ?: (actionType == MacroActionType.HOST_COMMAND)
+                        pendingHostApproval = existing?.pendingHostApproval ?: (actionType == MacroActionType.HOST_COMMAND),
+                        requiresRoot = requiresRoot
                     )
                 )
             }
@@ -415,6 +417,9 @@ fun UnifiedMacroEditorDialog(
             }
 
             ToggleLine("Border Glow", borderGlow) { borderGlow = it }
+            if (actionType == MacroActionType.HOST_COMMAND) {
+                ToggleLine("Elevated / Sudo", requiresRoot) { requiresRoot = it }
+            }
 
             // Multi-surface placement + Quick Settings Slot (1..4)
             Text("Surfaces", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)

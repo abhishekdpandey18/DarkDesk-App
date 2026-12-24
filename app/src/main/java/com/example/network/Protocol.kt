@@ -139,6 +139,7 @@ object DarkDeskProtocol {
     const val TYPE_DISPLAY_SESSION_CONTROL: Byte = 0x57
     const val TYPE_SCRIPT_BUNDLE_PUSH: Byte = 0x58
     const val TYPE_SYNC_ACK: Byte = 0x59
+    const val TYPE_COMMAND_ABORT: Byte = com.darkdesk.protocol.ProtocolV27Opcodes.TYPE_COMMAND_ABORT
 
     const val DISPLAY_ACTION_START_EXTEND = "START_EXTEND"
     const val DISPLAY_ACTION_START_MIRROR = "START_MIRROR"
@@ -707,6 +708,15 @@ object DarkDeskProtocol {
                 val json = """{"packet_type":${packet.packetType},"revision_hash":"${escapeJson(packet.revisionHash)}","status":"$safeStatus","message":"${escapeJson(packet.message)}"}"""
                 encodeUtf8Bounded(json, "SyncAck")
             }
+            is ControlPacket.CommandAbort -> {
+                val safeExecId = packet.execId.trim()
+                require(safeExecId.isNotEmpty() && safeExecId.length <= 96) { "Invalid exec_id for CommandAbort" }
+                val safeSig = packet.signal.trim().uppercase().takeIf { it in setOf("SIGINT", "SIGTERM", "SIGKILL") } ?: "SIGINT"
+                encodeUtf8Bounded(
+                    """{"exec_id":"${escapeJson(safeExecId)}","signal":"$safeSig"}""",
+                    "CommandAbort"
+                )
+            }
             else -> ProtocolV17Ext.encode(packet)
                 ?: ProtocolV19Ext.encode(packet)
                 ?: throw IllegalArgumentException("Unsupported control packet: ${packet::class.simpleName}")
@@ -1031,6 +1041,15 @@ object DarkDeskProtocol {
                     status = status,
                     message = map["message"]?.toString().orEmpty()
                 )
+            }
+            TYPE_COMMAND_ABORT -> {
+                val map = parseJsonObject(String(payload, StandardCharsets.UTF_8))
+                    ?: throw IllegalArgumentException("Invalid CommandAbort JSON")
+                val execId = map["exec_id"]?.toString()?.trim().orEmpty()
+                require(execId.isNotEmpty()) { "CommandAbort missing exec_id" }
+                val sig = map["signal"]?.toString()?.trim()?.uppercase()
+                    ?.takeIf { it in setOf("SIGINT", "SIGTERM", "SIGKILL") } ?: "SIGINT"
+                ControlPacket.CommandAbort(execId = execId, signal = sig)
             }
             else -> ProtocolV19Ext.decode(type, payload)
                 ?: ProtocolV17Ext.decode(type, payload)
@@ -1733,8 +1752,23 @@ sealed class ControlPacket(val typeId: Byte) {
     data class MacroCatalogSync(val revisionHash: String, val updatedAtMs: Long, val macrosJson: String) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_CATALOG_SYNC)
     data class MacroUpsert(val macroId: String, val macroJson: String, val requiresHostApproval: Boolean = false, val updatedAtMs: Long = System.currentTimeMillis()) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_UPSERT)
     data class MacroDelete(val macroId: String) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_DELETE)
-    data class MacroCommandExecute(val macroId: String, val confirmed: Boolean = false, val sourceSurface: String = "companion") : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_EXECUTE)
-    data class MacroCommandOutput(val macroId: String, val status: String, val exitCode: Int = 0, val stdoutChunk: String = "", val stderrChunk: String = "", val durationMs: Long = 0L) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_OUTPUT)
+    data class MacroCommandExecute(
+        val macroId: String,
+        val confirmed: Boolean = false,
+        val sourceSurface: String = "companion",
+        val execId: String = "",
+        val biometricVerified: Boolean = false,
+        val requiresRoot: Boolean = false
+    ) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_EXECUTE)
+    data class MacroCommandOutput(
+        val macroId: String,
+        val status: String,
+        val exitCode: Int = 0,
+        val stdoutChunk: String = "",
+        val stderrChunk: String = "",
+        val durationMs: Long = 0L,
+        val execId: String = ""
+    ) : ControlPacket(DarkDeskProtocol.TYPE_MACRO_COMMAND_OUTPUT)
 
     // v2.0 & v2.1 Canonical Handshake (0x00), Shade Sync (0x55–0x56), On-Demand Display, Bundle Transfer & SyncAck (0x57–0x59)
     data class CanonicalHandshake(
@@ -1771,6 +1805,11 @@ sealed class ControlPacket(val typeId: Byte) {
         val status: String = "ok",
         val message: String = ""
     ) : ControlPacket(DarkDeskProtocol.TYPE_SYNC_ACK)
+
+    data class CommandAbort(
+        val execId: String,
+        val signal: String = "SIGINT"
+    ) : ControlPacket(DarkDeskProtocol.TYPE_COMMAND_ABORT)
 }
 
 /**

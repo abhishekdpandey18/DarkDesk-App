@@ -227,6 +227,13 @@ class MacroSyncRepository(
         onRefreshTiles()
     }
 
+    fun resetAllExecutionStates() {
+        if (_executionStates.value.isNotEmpty()) {
+            _executionStates.value = emptyMap()
+            onRefreshTiles()
+        }
+    }
+
     private suspend fun enqueueOffline(entry: MacroSyncQueueEntry) {
         val current = dataStore.macroSyncQueueFlow.first()
         val deduped = current.filterNot { it.macroId == entry.macroId } + entry

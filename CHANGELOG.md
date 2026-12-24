@@ -3,8 +3,46 @@
 All notable changes to **DarkDesk** (Android App) are documented in this file.
 
 ### Versioning Convention
-- **Major prompt / feature milestones:** `v2.2` (`2.2.0`) -> `v2.3` (`2.3.0`) -> `v2.4` (`2.4.0`)
-- **Slight improvements, UI polish, docs & patches:** `v2.4.1`, `v2.4.2`, ...
+- **Major prompt / feature milestones:** `v2.3` -> `v2.4` -> `v2.5` -> `v2.6` -> `v2.7` (`2.7.0`)
+- **Slight improvements, UI polish, docs & patches:** `v2.7.1`, `v2.7.2`, ...
+
+## [2.7.0] - 2026-12-24
+### Added
+- Multi-module Gradle architecture split: `:core:protocol` (pure JVM single-source `AppVersion` & v2.7 command/abort contracts), `:core:transport` (L1 `TrustedHostCache`, TLS 1.3 `SSLSessionContext` resumption, 3-lane Happy Eyeballs `FastPathTrustConnect`), and `:feature:command-deck` (`MacroButtonUiState`, `MacroButtonController`, finite-pulse `MacroActionCard`, ANSI `LivePtyTerminalSheet` with `Stop (Ctrl+C)`, and dedicated `CommandHistoryScreen`).
+- Dedicated **History** tab in adaptive bottom nav / sidebar rail with status badges, tabular-numeral durations, 1-tap **Re-run**, **Copy Output**, and live PTY inspection.
+- `0x5A CommandAbort` (`SIGINT`/`SIGTERM`/`SIGKILL`) and extended `0x53`/`0x54` fields (`exec_id`, `biometric_verified`, `requires_root`, `aborted`).
+- Biometric elevation gate (`Elevated / Sudo` toggle in Macro Studio editor) prompting native `BiometricPrompt` before dispatching elevated macros.
+- Automated suites: `MacroButtonGlowResetTest`, `FastPathTrustConnectTest`, `ProtocolV27ParityTest`, and multi-module `VersionParityTest`.
+
+### Fixed
+- Permanently eliminated the stuck macro button glow bug by replacing persistent `RUNNING` highlight with a deterministic `Idle -> Firing (250ms) -> Idle` finite `Animatable` pulse, `3s` hard watchdog timeout, `finally` reset, and `ON_STOP` lifecycle cleanup.
+
+### Changed
+- Upgraded single-source versioning to `v2.7.0` (`versionCode = 270`, `versionName = "2.7.0"`, strict `Protocol v2.7` host contract).
+- Updated `README.md`, `SECURITY.md`, and CI artifact naming to `darkdesk-v2.7.0-apks`.
+
+## [2.6.2] - 2026-12-24
+### Added
+- Dual-wire frame codec (`core/protocol/Frame.kt`) matching `crates/darkdesk-protocol/src/frame.rs` with first-byte auto-detection (`0x7B` `'{'` newline-delimited KDE-style JSON `NetworkPacket` with `64 KB` line guard vs canonical binary `[1-byte opcode][2-byte big-endian length][payload]` with `16 MB` max-frame cap).
+- Stateless UDP `5901` broadcast discovery (`core/transport/LanUdpTcpLinkProvider.kt`) with active Wi-Fi `Network` binding, `MulticastLock` + `WifiLock(WIFI_MODE_FULL_LOW_LATENCY)`, IPv4 subnet broadcast calculation, and loopback self-test.
+- 1-tap **Broadcast** pill action in `HostConnectionSheet` and `"UDP 5901 Loopback"` + `"Dual-Wire Frame"` checks in `HardwareSelfTest`.
+- Automated `DualWireFrameTest` and `ProtocolV26GoldenVectorTest` verification suites.
+
+### Changed
+- Upgraded single-source versioning to `v2.6.2` (`versionCode = 262`, `versionName = "2.6.2"`, `Protocol v2.6` backward compatible with `2.3`–`2.6` hosts).
+- Upgraded toolchain to **Kotlin `2.5.0`** and **Compose BOM `2026.12.00`** while keeping pinned SDK levels and protected signing configs.
+- Updated `README.md`, `SECURITY.md`, and CI artifact naming to `darkdesk-v2.6.2-apks`.
+
+## [2.5.0] - 2026-12-24
+### Added
+- KDE Connect–inspired 4-pillar core (`core/protocol`, `core/security`, `core/transport`, `core/plugin`): `PreTlsIdentity`, `PeerIdentity`, `PayloadTransferInfo`, `LinkProvider` → `DarkDeskDevice`, out-of-band resumable `PayloadStreamer`, and role-gated `DarkDeskPluginRegistry`.
+- 3-phase mutual-TLS identity correlation (**CVE-2025-66270** defense) aborting immediately on pre/post-TLS `device_id` or `protocol_version` mismatch.
+- Time-dependent pairing verification (**CVE-2025-32898** defense) enforcing a 30-minute timestamp freshness window and rotating 6-digit codes via `SHA-256(pubKeyA || pubKeyB || timestamp)`.
+- Security and parity test suites: `ProtocolV25ParityTest`, `TlsHandshakeSecurityTest`, and `PayloadStreamerTest`, plus ADR `0003-kde-4-pillar-protocol-v25.md`.
+
+### Changed
+- Upgraded single-source versioning to `v2.5.0` (`versionCode = 250`, `versionName = "2.5.0"`, `Protocol v2.5` with backward compatibility for `Protocol v2.3` hosts).
+- Updated `SECURITY.md`, `README.md`, `proguard-rules.pro`, and CI artifact naming to `darkdesk-v2.5.0-apks`.
 
 ## [2.4.0] - 2026-12-24
 ### Added

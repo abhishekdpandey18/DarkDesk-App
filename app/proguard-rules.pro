@@ -9,6 +9,10 @@
 # Single source of truth version constants & typed core abstractions
 -keep class com.example.AppVersion { *; }
 -keep class com.example.core.error.** { *; }
+-keep class com.example.core.protocol.** { *; }
+-keep class com.example.core.security.** { *; }
+-keep class com.example.core.transport.** { *; }
+-keep class com.example.core.plugin.** { *; }
 -keep class com.example.security.SecretBuffer { *; }
 
 # Application, components, foreground services, receivers, widgets

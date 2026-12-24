@@ -7,8 +7,8 @@ import java.nio.charset.StandardCharsets
  * Pure Kotlin (no `org.json` dependency) so framing tests run directly on the JVM.
  */
 internal object ProtocolV19Ext {
-    val VALID_SURFACES = setOf("qs_tile", "companion", "edge_bar", "widget", "wear", "macro_studio", "overlay_deck")
-    val VALID_OUTPUT_STATUSES = setOf("running", "done", "error", "pending_approval")
+    val VALID_SURFACES = setOf("qs_tile", "companion", "edge_bar", "widget", "wear", "macro_studio", "overlay_deck", "command_deck", "command_deck_quick_run", "history_tab")
+    val VALID_OUTPUT_STATUSES = setOf("running", "done", "error", "pending_approval", "aborted")
 
     private val SAFE_MACRO_ID_REGEX = Regex("^[A-Za-z0-9_.:-]{1,96}$")
 
@@ -32,13 +32,19 @@ internal object ProtocolV19Ext {
             is ControlPacket.MacroCommandExecute -> {
                 require(isValidMacroId(packet.macroId)) { "Invalid macro ID: ${packet.macroId}" }
                 val surface = packet.sourceSurface.lowercase().takeIf { it in VALID_SURFACES } ?: "companion"
-                val json = """{"macro_id":"${escapeJson(packet.macroId.trim())}","confirmed":${packet.confirmed},"source_surface":"$surface"}"""
+                val extra = buildString {
+                    if (packet.execId.isNotBlank()) append(""","exec_id":"${escapeJson(packet.execId.trim())}"""")
+                    if (packet.biometricVerified) append(""","biometric_verified":true""")
+                    if (packet.requiresRoot) append(""","requires_root":true""")
+                }
+                val json = """{"macro_id":"${escapeJson(packet.macroId.trim())}","confirmed":${packet.confirmed},"source_surface":"$surface"$extra}"""
                 encodeUtf8Bounded(json, "MacroCommandExecute")
             }
             is ControlPacket.MacroCommandOutput -> {
                 require(isValidMacroId(packet.macroId)) { "Invalid macro ID: ${packet.macroId}" }
                 val status = packet.status.lowercase().takeIf { it in VALID_OUTPUT_STATUSES } ?: "done"
-                val json = """{"macro_id":"${escapeJson(packet.macroId.trim())}","status":"$status","exit_code":${packet.exitCode},"stdout_chunk":"${escapeJson(packet.stdoutChunk)}","stderr_chunk":"${escapeJson(packet.stderrChunk)}","duration_ms":${packet.durationMs.coerceAtLeast(0L)}}"""
+                val execField = if (packet.execId.isNotBlank()) ""","exec_id":"${escapeJson(packet.execId.trim())}"""" else ""
+                val json = """{"macro_id":"${escapeJson(packet.macroId.trim())}","status":"$status","exit_code":${packet.exitCode},"stdout_chunk":"${escapeJson(packet.stdoutChunk)}","stderr_chunk":"${escapeJson(packet.stderrChunk)}","duration_ms":${packet.durationMs.coerceAtLeast(0L)}$execField}"""
                 encodeUtf8Bounded(json, "MacroCommandOutput")
             }
             else -> null
@@ -78,7 +84,10 @@ internal object ProtocolV19Ext {
                 ControlPacket.MacroCommandExecute(
                     macroId = map["macro_id"]?.toString().orEmpty(),
                     confirmed = map["confirmed"] as? Boolean ?: false,
-                    sourceSurface = map["source_surface"]?.toString().orEmpty().ifBlank { "companion" }
+                    sourceSurface = map["source_surface"]?.toString().orEmpty().ifBlank { "companion" },
+                    execId = map["exec_id"]?.toString().orEmpty(),
+                    biometricVerified = map["biometric_verified"] as? Boolean ?: false,
+                    requiresRoot = map["requires_root"] as? Boolean ?: false
                 )
             }
             TYPE_MACRO_COMMAND_OUTPUT -> {
@@ -90,7 +99,8 @@ internal object ProtocolV19Ext {
                     exitCode = (map["exit_code"] as? Number)?.toInt() ?: 0,
                     stdoutChunk = map["stdout_chunk"]?.toString().orEmpty(),
                     stderrChunk = map["stderr_chunk"]?.toString().orEmpty(),
-                    durationMs = (map["duration_ms"] as? Number)?.toLong() ?: 0L
+                    durationMs = (map["duration_ms"] as? Number)?.toLong() ?: 0L,
+                    execId = map["exec_id"]?.toString().orEmpty()
                 )
             }
             else -> null

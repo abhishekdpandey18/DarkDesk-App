@@ -37,23 +37,23 @@ class ProtocolV24ParityTest {
             deviceId = "dev_v24",
             deviceName = "Galaxy S25 Ultra"
         )
-        assertEquals("2.4.0", androidHello.version)
-        assertEquals("2.4.0", androidHello.companionVersion)
-        assertEquals("2.3", androidHello.protocolVersion)
+        assertEquals("2.7.0", androidHello.version)
+        assertEquals("2.7.0", androidHello.companionVersion)
+        assertEquals("2.7", androidHello.protocolVersion)
 
         val wireFrame = DarkDeskProtocol.encodeControlPacket(androidHello)
         val decoded = DarkDeskProtocol.decodeControlFrame(wireFrame) as ControlPacket.CanonicalHandshake
         assertEquals(androidHello, decoded)
 
         val json = DarkDeskProtocol.encodeCanonicalHandshakeJson(androidHello)
-        assertTrue(json.contains(""""version":"2.4.0""""))
-        assertTrue(json.contains(""""companion_version":"2.4.0""""))
-        assertTrue(json.contains(""""protocol_version":"2.3""""))
+        assertTrue(json.contains(""""version":"2.7.0""""))
+        assertTrue(json.contains(""""companion_version":"2.7.0""""))
+        assertTrue(json.contains(""""protocol_version":"2.7""""))
 
-        // Host version parity against DarkDesk Rust Host v2.4.0
-        assertFalse(DarkDeskProtocol.isHostOutdated("2.4.0", AppVersion.SEMVER))
-        assertFalse(DarkDeskProtocol.isHostOutdated("v2.4.1", AppVersion.SEMVER))
-        assertTrue(DarkDeskProtocol.isHostOutdated("2.3.2", AppVersion.SEMVER))
+        // Host version parity against DarkDesk Rust Host v2.7.0
+        assertFalse(DarkDeskProtocol.isHostOutdated("2.7.0", AppVersion.SEMVER))
+        assertFalse(DarkDeskProtocol.isHostOutdated("v2.7.1", AppVersion.SEMVER))
+        assertTrue(DarkDeskProtocol.isHostOutdated("2.6.2", AppVersion.SEMVER))
         assertTrue(DarkDeskProtocol.isHostOutdated("v1.9.0", AppVersion.SEMVER))
     }
 
