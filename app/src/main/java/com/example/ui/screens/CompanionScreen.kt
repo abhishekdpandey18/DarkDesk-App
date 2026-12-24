@@ -148,15 +148,44 @@ fun CompanionScreen(viewModel: DarkDeskViewModel) {
         pinnedTiles.filter { it in all } + all.filterNot { it in pinnedTiles }
     }
 
+    val hostVersionRaw = handshakeInfo?.hostVersion?.trim().orEmpty()
+    val hostVersionOutdated = isConnected && (hostOutdated || DarkDeskProtocol.isHostOutdated(hostVersionRaw))
+    val hostVersionLabel = if (hostVersionRaw.isNotBlank()) {
+        val normalized = if (hostVersionRaw.startsWith("v", ignoreCase = true)) hostVersionRaw else "v$hostVersionRaw"
+        "Host $normalized"
+    } else ""
+
     OneUiScaffold(
         title = "Companion",
-        subtitle = "Companion · ${AppVersion.APP_FULL_TITLE}",
+        subtitle = AppVersion.COMPANION_TITLE,
         headerContent = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HostStatusBadge(status = hostStatus)
+                if (isConnected && hostVersionLabel.isNotBlank()) {
+                    val pillColor = if (hostVersionOutdated) {
+                        DarkDeskThemeTokens.colors.statusWarning
+                    } else {
+                        DarkDeskThemeTokens.colors.statusSuccess
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = pillColor.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, pillColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("companion_host_version_pill")
+                    ) {
+                        Text(
+                            text = if (hostVersionOutdated) "$hostVersionLabel · Update" else hostVersionLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = pillColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
                 AnimatedVisibility(
                     visible = actionFeedback != null,
                     enter = fadeIn(),
@@ -339,13 +368,13 @@ fun CompanionScreen(viewModel: DarkDeskViewModel) {
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Host v1.4+ Required",
+                                text = "${AppVersion.PROTOCOL_LABEL} Host Required",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = DarkDeskThemeTokens.colors.textPrimary
                             )
                             Text(
-                                text = "v${handshakeInfo?.hostVersion ?: "1.3"}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = if (hostVersionLabel.isNotBlank()) hostVersionLabel else "Host Outdated",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = DarkDeskThemeTokens.colors.textSecondary
                             )
                         }

@@ -3,8 +3,34 @@
 All notable changes to **DarkDesk** (Android App) are documented in this file.
 
 ### Versioning Convention
-- **Major prompt / feature milestones:** `v2.1` (`2.1.0`) -> `v2.2` (`2.2.0`) -> `v2.3` (`2.3.0`) (`versionCode = <major><minor>00`, e.g. `2200`, `2300`)
-- **Slight improvements, UI polish, docs & patches:** `v2.2.1` -> `v2.2.2` -> `v2.2.3` (`versionCode = <major><minor><patch>`, e.g. `2201`, `2202`, `2203`)
+- **Major prompt / feature milestones:** `v2.2` (`2.2.0`) -> `v2.3` (`2.3.0`) -> `v2.4` (`2.4.0`)
+- **Slight improvements, UI polish, docs & patches:** `v2.4.1`, `v2.4.2`, ...
+
+## [2.4.0] - 2026-12-24
+### Added
+- Typed sealed `DarkDeskError` and `DarkDeskResult` hierarchy (`core/error`) for safe network, TLS, protocol, bundle, permission, and I/O failures without unsafe `!!` assertions.
+- Deterministic `SecretBuffer` zeroization helpers for sensitive pairing tokens and PIN buffers.
+- Exponential backoff with bounded jitter (`UnifiedAutoConnector.computeBackoffDelayMs`) alongside active Wi-Fi network binding and lowest-RTT race selection.
+- Full repository hygiene suite: dual `MIT OR Apache-2.0` `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, Architecture Decision Records (`docs/adr/`), and tag-triggered `.github/workflows/release.yml`.
+- Automated `ProtocolV24ParityTest` covering Rust host v2.4.0 handshake parity, `16 MB` frame cap, `NaN`/`Infinity` clamping, typed errors, buffer zeroization, and backoff jitter.
+
+### Changed
+- Upgraded single-source versioning to `v2.4.0` (`versionCode = 240`, `versionName = "2.4.0"`, archive `DarkDesk-App-v2.4.0`, `Protocol v2.3`).
+- Expanded `proguard-rules.pro` keep rules for typed error and security abstractions.
+- Updated `VersionParityTest` and CI artifact naming to `darkdesk-v2.4.0-apks`.
+
+## [2.3.2] - 2026-12-24
+### Added
+- Single-source `SEMVER`, `DISPLAY_TITLE`, and `COMPANION_TITLE` constants in `AppVersion.kt` with automated `VersionParityTest` zero-drift scanner.
+- `companion_version` field in v2.3 canonical handshake (`0x00`) preserving exact v2.1 parity.
+- Explicit active Wi-Fi `Network` binding in `UnifiedAutoConnector` and live `"Host vX.Y.Z"` pill with outdated warning tint in Companion header.
+
+### Fixed
+- Eliminated remaining hardcoded `v1.x`/`v2.x` strings across widgets, notification XML layouts, Companion UI, and Protocol self-test messages.
+
+## [2.3.1] - 2026-12-24
+### Added
+- Command-First `CONTROL_FIRST` auto-connect architecture, 12-button Mega Notification Shade (`6/8/9/12` grids), custom macro card spans/swatches/emojis, and Quick Run command sheet.
 
 ## [2.2.3] - 2026-12-24
 ### Added

@@ -285,6 +285,25 @@ object DarkDeskProtocol {
         return major > minMajor || (major == minMajor && minor >= minMinor)
     }
 
+    fun parseSemverTriple(version: String?): Triple<Int, Int, Int>? {
+        if (version.isNullOrBlank()) return null
+        val cleaned = version.trim().removePrefix("v").removePrefix("V")
+            .substringBefore("-").substringBefore("+")
+        val parts = cleaned.split(".")
+        val major = parts.getOrNull(0)?.takeWhile(Char::isDigit)?.toIntOrNull() ?: return null
+        val minor = parts.getOrNull(1)?.takeWhile(Char::isDigit)?.toIntOrNull() ?: 0
+        val patch = parts.getOrNull(2)?.takeWhile(Char::isDigit)?.toIntOrNull() ?: 0
+        return Triple(major, minor, patch)
+    }
+
+    fun isHostOutdated(hostVersion: String?, targetSemver: String = AppVersion.SEMVER): Boolean {
+        val host = parseSemverTriple(hostVersion) ?: return false
+        val target = parseSemverTriple(targetSemver) ?: return false
+        if (host.first != target.first) return host.first < target.first
+        if (host.second != target.second) return host.second < target.second
+        return host.third < target.third
+    }
+
     fun buildHandshakeRequestJson(
         sha256Pin: String = "",
         deviceId: String = "",
@@ -369,14 +388,15 @@ object DarkDeskProtocol {
             else -> SESSION_MODE_CONTROL_FIRST
         }
         return ControlPacket.CanonicalHandshake(
-            version = AppVersion.CLIENT_VERSION_NUMBER,
+            version = AppVersion.SEMVER,
             protocolVersion = AppVersion.PROTOCOL_VERSION,
             platform = platform,
             sessionMode = safeMode,
             capabilities = capabilities,
             deviceId = deviceId,
             deviceName = deviceName,
-            pin = pin
+            pin = pin,
+            companionVersion = AppVersion.SEMVER
         )
     }
 
@@ -409,6 +429,9 @@ object DarkDeskProtocol {
         val capsJson = h.capabilities.joinToString(",") { "\"${escapeJson(it)}\"" }
         return buildString {
             append("""{"version":"${escapeJson(h.version)}"""")
+            if (h.companionVersion.isNotBlank()) {
+                append(""","companion_version":"${escapeJson(h.companionVersion)}"""")
+            }
             append(""","protocol_version":"${escapeJson(h.protocolVersion)}"""")
             append(""","platform":"${escapeJson(h.platform)}"""")
             append(""","session_mode":"${escapeJson(h.sessionMode)}"""")
@@ -438,7 +461,8 @@ object DarkDeskProtocol {
             capabilities = caps,
             deviceId = map["device_id"]?.toString().orEmpty(),
             deviceName = map["device_name"]?.toString().orEmpty(),
-            pin = map["pin"]?.toString().orEmpty()
+            pin = map["pin"]?.toString().orEmpty(),
+            companionVersion = map["companion_version"]?.toString()?.trim().orEmpty()
         )
     }
 
@@ -1206,7 +1230,7 @@ object DarkDeskProtocol {
             ControlPacket.Pointer(0.42f, 0.78f, ACTION_MOVE, 1),
             ControlPacket.Stylus(0.65f, 0.25f, 0.82f, 0.31f, ACTION_MOVE),
             ControlPacket.Key(44, MOD_CTRL, true),
-            ControlPacket.Clipboard("DarkDesk v1.6 ready"),
+            ControlPacket.Clipboard("${AppVersion.DISPLAY_TITLE} ready"),
             ControlPacket.PingPong(System.nanoTime()),
             ControlPacket.StreamConfigFeedback(buildAbrFeedbackJson(16, 12, 2, 0, 60)),
             ControlPacket.FileChunk("hello.txt", 0, 1, "hi".toByteArray(StandardCharsets.UTF_8)),
@@ -1277,7 +1301,7 @@ object DarkDeskProtocol {
             passed = true,
             packetCount = samples.size,
             totalBytes = totalBytes,
-            detail = "${samples.size}/${samples.size} v2.1 packet types verified ($totalBytes B)"
+            detail = "${samples.size}/${samples.size} ${AppVersion.PROTOCOL_LABEL} packet types verified ($totalBytes B)"
         )
     }
 
@@ -1721,7 +1745,8 @@ sealed class ControlPacket(val typeId: Byte) {
         val capabilities: List<String> = AppVersion.V21_CANONICAL_CAPABILITIES,
         val deviceId: String = "",
         val deviceName: String = "",
-        val pin: String = ""
+        val pin: String = "",
+        val companionVersion: String = ""
     ) : ControlPacket(DarkDeskProtocol.TYPE_CANONICAL_HANDSHAKE)
 
     data class NotificationDeckConfigSync(val payloadJson: String) : ControlPacket(DarkDeskProtocol.TYPE_NOTIFICATION_DECK_CONFIG_SYNC)

@@ -5,17 +5,20 @@ package com.example
  * Protocol v2.3 wire constants, and shared BLE/UDP proximity constants.
  *
  * Versioning scheme:
- * - Major prompt / feature series: `v2.1` (`2.1.0`) -> `v2.2` (`2.2.0`) -> `v2.3` (`2.3.0`)
- * - Iterative refinements / docs / patches: `v2.3.1` (`2.3.1`)
+ * - Major prompt / feature series: `v2.2` (`2.2.0`) -> `v2.3` (`2.3.0`) -> `v2.4` (`2.4.0`)
+ * - Iterative refinements / docs / patches: `v2.4.1`, `v2.4.2`, ...
  */
 object AppVersion {
     const val APP_NAME = "DarkDesk"
-    const val APP_SERIES_VERSION = "v2.3"
-    const val APP_VERSION = "v2.3.1"
+    const val APP_SERIES_VERSION = "v2.4"
+    const val APP_VERSION = "v2.4.0"
+    const val SEMVER = "2.4.0"
     const val APP_PLATFORM = "Android App"
-    const val APP_FULL_TITLE = "$APP_NAME $APP_VERSION"
+    const val DISPLAY_TITLE = "$APP_NAME $APP_VERSION"
+    const val COMPANION_TITLE = "Companion · $APP_VERSION"
+    const val APP_FULL_TITLE = DISPLAY_TITLE
     const val APP_ABOUT_TITLE = "$APP_FULL_TITLE ($APP_PLATFORM)"
-    const val CLIENT_VERSION_NUMBER = "2.3.1"
+    const val CLIENT_VERSION_NUMBER = SEMVER
     const val PROTOCOL_VERSION = "2.3"
     const val PROTOCOL_LABEL = "Protocol v$PROTOCOL_VERSION"
 

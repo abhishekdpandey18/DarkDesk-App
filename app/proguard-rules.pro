@@ -1,4 +1,4 @@
-# DarkDesk v1.8 ProGuard / R8 Keep Rules
+# DarkDesk ProGuard / R8 Keep Rules
 
 # Preserve line numbers and file names for crash diagnostics
 -keepattributes SourceFile,LineNumberTable
@@ -6,8 +6,10 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod
 -renamesourcefileattribute SourceFile
 
-# Single source of truth version constants
+# Single source of truth version constants & typed core abstractions
 -keep class com.example.AppVersion { *; }
+-keep class com.example.core.error.** { *; }
+-keep class com.example.security.SecretBuffer { *; }
 
 # Application, components, foreground services, receivers, widgets
 -keep class com.example.DarkDeskApplication { *; }

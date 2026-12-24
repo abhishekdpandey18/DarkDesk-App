@@ -201,9 +201,9 @@ class NotificationDeckVerificationTest {
 
     @Test
     fun `v22 branding enforces protocol v21 wire contract`() {
-        assertEquals("DarkDesk v2.3.1", AppVersion.APP_FULL_TITLE)
-        assertEquals("v2.3.1", AppVersion.APP_VERSION)
-        assertEquals("2.3.1", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("DarkDesk v2.4.0", AppVersion.APP_FULL_TITLE)
+        assertEquals("v2.4.0", AppVersion.APP_VERSION)
+        assertEquals("2.4.0", AppVersion.CLIENT_VERSION_NUMBER)
         assertEquals("2.3", AppVersion.PROTOCOL_VERSION)
     }
 }

@@ -15,7 +15,7 @@ import com.example.network.DiscoveredHost
 import com.example.network.UnifiedAutoConnector
 import com.example.services.NotificationShadeRenderer
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -39,11 +39,11 @@ class ProtocolV23Test {
 
     @Test
     fun v231BrandingAndCanonicalHandshake() {
-        assertEquals("v2.3", AppVersion.APP_SERIES_VERSION)
-        assertEquals("v2.3.1", AppVersion.APP_VERSION)
-        assertEquals("DarkDesk v2.3.1", AppVersion.APP_FULL_TITLE)
-        assertEquals("DarkDesk v2.3.1 (Android App)", AppVersion.APP_ABOUT_TITLE)
-        assertEquals("2.3.1", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("v2.4", AppVersion.APP_SERIES_VERSION)
+        assertEquals("v2.4.0", AppVersion.APP_VERSION)
+        assertEquals("DarkDesk v2.4.0", AppVersion.APP_FULL_TITLE)
+        assertEquals("DarkDesk v2.4.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
+        assertEquals("2.4.0", AppVersion.CLIENT_VERSION_NUMBER)
         assertEquals("2.3", AppVersion.PROTOCOL_VERSION)
         assertEquals("Protocol v2.3", AppVersion.PROTOCOL_LABEL)
 
@@ -52,7 +52,8 @@ class ProtocolV23Test {
             deviceId = "dev_231",
             deviceName = "Pixel"
         )
-        assertEquals("2.3.1", hello.version)
+        assertEquals("2.4.0", hello.version)
+        assertEquals("2.4.0", hello.companionVersion)
         assertEquals("2.3", hello.protocolVersion)
         assertEquals(DarkDeskProtocol.SESSION_MODE_CONTROL_FIRST, hello.sessionMode)
         assertTrue(hello.capabilities.containsAll(AppVersion.V23_CANONICAL_CAPABILITIES))
@@ -87,7 +88,7 @@ class ProtocolV23Test {
     }
 
     @Test
-    fun parallelAutoConnectorPicksFastestEndpoint() = runBlocking {
+    fun parallelAutoConnectorPicksFastestEndpoint() = runTest {
         val usb = DiscoveredHost(
             id = "usb",
             name = "USB Host",

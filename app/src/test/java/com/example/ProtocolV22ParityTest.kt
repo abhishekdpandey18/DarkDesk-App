@@ -40,10 +40,10 @@ class ProtocolV22ParityTest {
     @Test
     fun `v22 single source of truth branding matches release mandate`() {
         assertEquals("DarkDesk", AppVersion.APP_NAME)
-        assertEquals("v2.3.1", AppVersion.APP_VERSION)
-        assertEquals("DarkDesk v2.3.1", AppVersion.APP_FULL_TITLE)
-        assertEquals("DarkDesk v2.3.1 (Android App)", AppVersion.APP_ABOUT_TITLE)
-        assertEquals("2.3.1", AppVersion.CLIENT_VERSION_NUMBER)
+        assertEquals("v2.4.0", AppVersion.APP_VERSION)
+        assertEquals("DarkDesk v2.4.0", AppVersion.APP_FULL_TITLE)
+        assertEquals("DarkDesk v2.4.0 (Android App)", AppVersion.APP_ABOUT_TITLE)
+        assertEquals("2.4.0", AppVersion.CLIENT_VERSION_NUMBER)
         assertEquals("2.3", AppVersion.PROTOCOL_VERSION)
         assertEquals("Protocol v2.3", AppVersion.PROTOCOL_LABEL)
     }

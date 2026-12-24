@@ -4,11 +4,11 @@
 
 **Low-latency Android extended display, stylus tablet, decoupled companion hub, two-way Macro Studio & Notification Shade Control Deck for Linux**
 
-[![Download APK](https://img.shields.io/badge/Download_APK-v2.2.3-00E5FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest)
-[![Protocol](https://img.shields.io/badge/Protocol-v2.1-3E91FF?style=for-the-badge)](app/src/main/java/com/example/network/Protocol.kt)
+[![Download APK](https://img.shields.io/badge/Download_APK-v2.4.0-00E5FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest)
+[![Protocol](https://img.shields.io/badge/Protocol-v2.3-3E91FF?style=for-the-badge)](app/src/main/java/com/example/network/Protocol.kt)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-00E676?style=for-the-badge&logo=jetpackcompose&logoColor=white)](app/build.gradle.kts)
 [![Vibecoded](https://img.shields.io/badge/Built-Vibecoded_with_AI-FF9800?style=for-the-badge)](#about--origin)
-[![License](https://img.shields.io/badge/License-MIT-9A9AA2?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-9A9AA2?style=for-the-badge)](LICENSE)
 
 *Built in Kotlin + Jetpack Compose with Samsung One UI 7 Dark & Light design tokens.*
 
@@ -22,12 +22,12 @@
 
 Anyone can download, install, and modify the ready-to-use APK directly from **GitHub Releases**:
 
-- **Latest Release Page:** [GitHub Releases (`v2.2.3`)](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest)
-- **Direct APK Download:** [`DarkDesk-App-v2.2.3-debug.apk`](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest/download/DarkDesk-App-v2.2.3-debug.apk) (`SHA256SUMS.txt` included on the release page)
+- **Latest Release Page:** [GitHub Releases (`v2.4.0`)](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest)
+- **Direct APK Download:** [`DarkDesk-App-v2.4.0-debug.apk`](https://github.com/abhishekdpandey18/DarkDesk-App/releases/latest/download/DarkDesk-App-v2.4.0-debug.apk) (`SHA256SUMS.txt` included on the release page)
 
 ```bash
 # Optional install over USB/ADB
-adb install -r DarkDesk-App-v2.2.3-debug.apk
+adb install -r DarkDesk-App-v2.4.0-debug.apk
 ```
 
 *Requires Android 7.0+ (API 24+). Allow installation from unknown sources on your phone to sideload.*
@@ -52,7 +52,7 @@ adb install -r DarkDesk-App-v2.2.3-debug.apk
 
 ## Screenshots
 
-*Rendered directly from live Jetpack Compose views (`DarkDesk v2.2.3`) via `ScreenshotGeneratorTest`.*
+*Rendered directly from live Jetpack Compose views (`DarkDesk v2.4.0`) via `ScreenshotGeneratorTest`.*
 
 <table>
   <tr>
@@ -91,8 +91,8 @@ adb install -r DarkDesk-App-v2.2.3-debug.apk
 
 ```mermaid
 flowchart LR
-    Phone["DarkDesk v2.2.3 (Android App)"]
-    PC["DarkDesk Host (Linux)"]
+    Phone["DarkDesk v2.4.0 (Android App)"]
+    PC["DarkDesk Host (Rust v2.4)"]
 
     Phone -- "USB ADB / mDNS (_darkdesk._tcp.) / QR + mTLS Pin" --> PC
     Phone <-- "Port 5901 · Control, Telemetry, Macros (0x50), Shade (0x55), SyncAck (0x59)" --> PC

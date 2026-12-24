@@ -187,7 +187,7 @@ class ProtocolV14Test {
     @Test
     fun `handshake negotiation gates v13 and enables v14 Companion Mode`() {
         val reqJson = DarkDeskProtocol.buildHandshakeRequestJson()
-        assertTrue(reqJson.contains(""""client_version":"2.3.1""""))
+        assertTrue(reqJson.contains(""""client_version":"2.4.0""""))
         assertTrue(reqJson.contains(""""protocol_version":"2.3""""))
 
         val v14Resp = DarkDeskProtocol.buildHandshakeResponseJson(

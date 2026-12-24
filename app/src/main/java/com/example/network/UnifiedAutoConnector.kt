@@ -1,5 +1,9 @@
 package com.example.network
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import com.example.AppVersion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -11,7 +15,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 /**
- * High-level session transport mode for DarkDesk v2.3.1 Command-First architecture.
+ * High-level session transport mode for DarkDesk Command-First architecture.
  */
 enum class SessionTransportMode(val badgeLabel: String) {
     OFFLINE("Offline"),
@@ -30,15 +34,61 @@ data class AutoConnectResult(
 )
 
 /**
- * Parallel multi-transport auto-connector for DarkDesk v2.3.1.
+ * Parallel multi-transport auto-connector for DarkDesk.
  *
  * Races USB loopback (`127.0.0.1:5901`), mDNS-discovered hosts, and saved trusted LAN IPs
- * simultaneously, locking onto the first responding mutual-TLS endpoint within [timeoutMs]
- * and immediately cancelling all losing probes.
+ * simultaneously, binding non-loopback probes to the active Wi-Fi [Network] when available so
+ * LAN checks never route over cellular data, and immediately cancelling all losing probes.
  */
 object UnifiedAutoConnector {
 
     const val DEFAULT_RACE_TIMEOUT_MS: Long = 290L
+    const val BASE_BACKOFF_MS: Long = 250L
+    const val MAX_BACKOFF_MS: Long = 15_000L
+
+    /**
+     * Computes exponential reconnect backoff with bounded deterministic or random jitter.
+     */
+    fun computeBackoffDelayMs(
+        attempt: Int,
+        baseMs: Long = BASE_BACKOFF_MS,
+        maxMs: Long = MAX_BACKOFF_MS,
+        jitterFraction: Double = 0.0
+    ): Long {
+        val safeAttempt = attempt.coerceIn(0, 10)
+        val exp = baseMs.coerceAtLeast(1L) shl safeAttempt
+        val clamped = exp.coerceAtMost(maxMs.coerceAtLeast(baseMs))
+        val clampedJitter = jitterFraction.coerceIn(-0.25, 0.25)
+        val jittered = (clamped.toDouble() * (1.0 + clampedJitter)).toLong()
+        return jittered.coerceIn(baseMs.coerceAtLeast(1L) / 2L, maxMs.coerceAtLeast(baseMs))
+    }
+
+    /**
+     * Returns the active Wi-Fi [Network] from [ConnectivityManager], or `null` if unavailable.
+     */
+    @Suppress("DEPRECATION")
+    fun findActiveWifiNetwork(context: Context): Network? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        val active = cm.activeNetwork
+        if (active != null && isWifiNetwork(cm, active)) return active
+        return cm.allNetworks.firstOrNull { isWifiNetwork(cm, it) }
+    }
+
+    private fun isWifiNetwork(cm: ConnectivityManager, network: Network): Boolean {
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    /**
+     * Returns `true` for USB adb-reverse loopback addresses that must never bind to Wi-Fi.
+     */
+    fun isLoopbackHost(ipAddress: String): Boolean {
+        val trimmed = ipAddress.trim()
+        return trimmed == DarkDeskProtocol.USB_LOOPBACK_HOST ||
+            trimmed == "localhost" ||
+            trimmed == "::1"
+    }
 
     /**
      * Builds deduplicated candidate hosts ordered with USB loopback first (for deterministic
@@ -74,7 +124,8 @@ object UnifiedAutoConnector {
     suspend fun raceTransports(
         candidates: List<DiscoveredHost>,
         timeoutMs: Long = DEFAULT_RACE_TIMEOUT_MS,
-        probe: suspend (DiscoveredHost) -> Int? = ::defaultTcpProbe
+        wifiNetwork: Network? = null,
+        probe: suspend (DiscoveredHost) -> Int? = { host -> defaultTcpProbe(host, wifiNetwork) }
     ): AutoConnectResult? {
         if (candidates.isEmpty()) return null
         return withTimeoutOrNull(timeoutMs) {
@@ -94,24 +145,32 @@ object UnifiedAutoConnector {
                         }
                     }
                 }
+                fun drainFastest(initial: AutoConnectResult): AutoConnectResult {
+                    var best = initial
+                    while (true) {
+                        val extra = results.tryReceive().getOrNull() ?: break
+                        if (extra.rttMs < best.rttMs) best = extra
+                    }
+                    return best
+                }
                 var winner: AutoConnectResult? = null
                 var remaining = jobs.size
                 while (remaining > 0 && winner == null) {
                     val next = results.tryReceive().getOrNull()
                     if (next != null) {
-                        winner = next
+                        winner = drainFastest(next)
                         break
                     }
                     // Wait for the earliest finishing job or incoming result
                     val received = withTimeoutOrNull(25L) { results.receive() }
                     if (received != null) {
-                        winner = received
+                        winner = drainFastest(received)
                         break
                     }
                     remaining = jobs.count { !it.isCompleted }
                 }
                 if (winner == null) {
-                    winner = results.tryReceive().getOrNull()
+                    winner = results.tryReceive().getOrNull()?.let(::drainFastest)
                 }
                 jobs.forEach { it.cancel() }
                 results.close()
@@ -122,16 +181,22 @@ object UnifiedAutoConnector {
 
     fun transportLabelFor(host: DiscoveredHost): String = when {
         host.connectionMode == ConnectionMode.USB ||
-            host.ipAddress == DarkDeskProtocol.USB_LOOPBACK_HOST -> "USB"
+            isLoopbackHost(host.ipAddress) -> "USB"
         host.connectionMode == ConnectionMode.TLS -> "TLS"
         host.connectionMode == ConnectionMode.LOCAL_TEST -> "Local"
         else -> "Wi-Fi"
     }
 
-    suspend fun defaultTcpProbe(host: DiscoveredHost): Int? = withContext(Dispatchers.IO) {
+    suspend fun defaultTcpProbe(
+        host: DiscoveredHost,
+        wifiNetwork: Network? = null
+    ): Int? = withContext(Dispatchers.IO) {
         val startNanos = System.nanoTime()
         runCatching {
             Socket().use { socket ->
+                if (wifiNetwork != null && !isLoopbackHost(host.ipAddress)) {
+                    runCatching { wifiNetwork.bindSocket(socket) }
+                }
                 val port = if (host.controlPort > 0) host.controlPort else AppVersion.CONTROL_PORT
                 socket.connect(InetSocketAddress(host.ipAddress, port), DEFAULT_RACE_TIMEOUT_MS.toInt())
                 val elapsedMs = ((System.nanoTime() - startNanos) / 1_000_000L).toInt().coerceAtLeast(1)

@@ -1280,7 +1280,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
             } else {
                 ConnectionMode.WIFI
             },
-            hostVersion = if (trusted.tlsEnabled) AppVersion.APP_VERSION else "v1.4",
+            hostVersion = if (trusted.tlsEnabled) AppVersion.APP_VERSION else "",
             tlsSupported = trusted.tlsEnabled,
             sha256Pin = trusted.sha256Pin
         )
@@ -1494,7 +1494,8 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
                 mdnsHosts = mdnsCandidates,
                 trustedHosts = trustedCandidates
             )
-            val winner = UnifiedAutoConnector.raceTransports(candidates)
+            val wifiNetwork = UnifiedAutoConnector.findActiveWifiNetwork(getApplication())
+            val winner = UnifiedAutoConnector.raceTransports(candidates, wifiNetwork = wifiNetwork)
             if (winner != null) {
                 _activeTransportLabel.value = winner.transportLabel
                 connectHost(winner.host, openCanvas = false)
@@ -2579,7 +2580,7 @@ class DarkDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearTerminalOutput() {
-        _v17State.value = _v17State.value.copy(terminalLines = listOf("DarkDesk v1.7 PTY Cleared"))
+        _v17State.value = _v17State.value.copy(terminalLines = listOf("${AppVersion.DISPLAY_TITLE} PTY Cleared"))
     }
 
     fun addSshKey(label: String, publicKey: String) {

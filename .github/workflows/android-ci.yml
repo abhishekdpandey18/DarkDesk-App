@@ -58,7 +58,7 @@ jobs:
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: darkdesk-v2.2-apks
+          name: darkdesk-v2.4.0-apks
           path: release-assets/*
           if-no-files-found: error
 
